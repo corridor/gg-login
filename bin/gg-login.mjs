@@ -1,0 +1,581 @@
+#!/usr/bin/env node
+// gg-login: lets a web app (or any local program) run the Claude Code and Codex CLIs you are already signed in to,
+// on this computer and on your own subscription. It listens on 127.0.0.1 only, answers only the sites you approve,
+// and never holds or sends your CLI credentials.
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { constants, createReadStream, openSync } from 'node:fs';
+import { access, lstat, mkdir, open, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+
+const VERSION = '0.2.0';
+const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are signed in to, for the sites you approve.
+
+Usage: gg-login [--allow <origin>]... [--port <n>]
+       gg-login --list | --revoke <origin> | --help
+
+  --allow <origin>    Let this site use gg-login while it runs (e.g. https://app.example.com)
+  --port <n>          Port to listen on (default 5180, or GG_LOGIN_PORT)
+  --list              Show the sites you approved for good
+  --revoke <origin>   Forget a site you approved
+
+A site that isn't allowed asks you in this terminal the first time it connects.`;
+
+// ── command line ────────────────────────────────────────────────────────────────────────────────────────────────
+
+function fail(msg) {
+  console.error(msg);
+  process.exit(1);
+}
+
+/** `https://app.example.com` from anything that parses as an http(s) URL; null otherwise. */
+function normalizeOrigin(s) {
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseArgs(argv) {
+  const opts = { allow: [], port: Number(process.env.GG_LOGIN_PORT ?? 5180), list: false, revoke: null, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined) fail(`${a} needs a value`);
+      return v;
+    };
+    const origin = () => {
+      const v = value();
+      return normalizeOrigin(v) ?? fail(`not a site origin: ${v}`);
+    };
+    if (a === '--allow') opts.allow.push(origin());
+    else if (a === '--port') opts.port = Number(value());
+    else if (a === '--list') opts.list = true;
+    else if (a === '--revoke') opts.revoke = origin();
+    else if (a === '--help' || a === '-h') opts.help = true;
+    else fail(`unknown option ${a}\n\n${HELP}`);
+  }
+  if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) fail('the port must be 1-65535');
+  return opts;
+}
+
+const opts = parseArgs(process.argv.slice(2));
+const port = opts.port;
+
+// ── approved sites ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const home = process.env.GG_LOGIN_HOME ?? path.join(homedir(), '.gg-login');
+const allowedFile = path.join(home, 'allowed-origins.json');
+
+async function loadSaved() {
+  try {
+    const list = JSON.parse(await readFile(allowedFile, 'utf8'));
+    return Array.isArray(list) ? list.map(normalizeOrigin).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function save(list) {
+  await mkdir(home, { recursive: true });
+  await writeFile(allowedFile, JSON.stringify([...new Set(list)].sort(), null, 2) + '\n', { mode: 0o600 });
+}
+
+const saved = new Set(await loadSaved());
+const sessionAllowed = new Set([
+  ...opts.allow,
+  ...(process.env.GG_LOGIN_ORIGINS ?? '')
+    .split(',')
+    .map((o) => normalizeOrigin(o.trim()))
+    .filter(Boolean),
+]);
+// Sites you said no to, so they don't ask again until gg-login restarts.
+const denied = new Set();
+const isAllowed = (origin) => saved.has(origin) || sessionAllowed.has(origin);
+
+if (opts.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+if (opts.list) {
+  console.log(saved.size ? [...saved].sort().join('\n') : 'No sites approved yet.');
+  process.exit(0);
+}
+if (opts.revoke) {
+  saved.delete(opts.revoke);
+  await save([...saved]);
+  console.log(`Forgot ${opts.revoke}.`);
+  process.exit(0);
+}
+
+/** The terminal to ask in, even when this program itself came in on stdin (`curl … | node`). */
+function terminalInput() {
+  if (process.platform !== 'win32') {
+    try {
+      return createReadStream(null, { fd: openSync('/dev/tty', 'r') });
+    } catch {
+      /* no terminal */
+    }
+  }
+  return process.stdin.isTTY ? process.stdin : null;
+}
+
+let asking = Promise.resolve();
+const pendingAsk = new Set();
+/** Asks in the terminal whether a new site may use gg-login; one question at a time, never twice for one site. */
+function requestApproval(origin) {
+  if (pendingAsk.has(origin) || denied.has(origin) || isAllowed(origin)) return;
+  pendingAsk.add(origin);
+  asking = asking
+    .then(async () => {
+      const input = terminalInput();
+      if (!input) {
+        console.log(`\n  ✗ ${origin} wants to use gg-login. To allow it, restart with  --allow ${origin}\n`);
+        denied.add(origin);
+        return;
+      }
+      const rl = createInterface({ input, output: process.stdout });
+      const answer = await new Promise((resolve) =>
+        rl.question(
+          `\n  ? ${origin} wants to run Claude Code / Codex on this computer, on your subscription.\n    Allow it? [y = always / o = only until gg-login stops / N] `,
+          resolve,
+        ),
+      );
+      rl.close();
+      if (input !== process.stdin) input.destroy();
+      const a = answer.trim().toLowerCase();
+      if (a === 'y' || a === 'yes') {
+        saved.add(origin);
+        await save([...saved]);
+        console.log(`  ✓ Allowed ${origin} (undo with: gg-login --revoke ${origin})\n`);
+      } else if (a === 'o') {
+        sessionAllowed.add(origin);
+        console.log(`  ✓ Allowed ${origin} until gg-login stops\n`);
+      } else {
+        denied.add(origin);
+        console.log(`  ✗ Not allowed: ${origin}\n`);
+      }
+    })
+    .catch((err) => console.error(`  ${err.message}`))
+    .finally(() => pendingAsk.delete(origin));
+}
+
+// ── running the CLIs ────────────────────────────────────────────────────────────────────────────────────────────
+
+const root = path.join(tmpdir(), 'gg-login');
+const MAX_FILES = 100;
+const MAX_FILE_BYTES = 25_000_000;
+const MAX_TOTAL_BYTES = 100_000_000;
+const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', '.claude', '.agents']);
+const MAX_RUNS = 4;
+const MAX_BODY = 20_000_000;
+// A workspace nobody has used for this long is removed (a run can't last longer than an hour).
+const WORKSPACE_TTL_MS = 2 * 3600_000;
+const KEY = /^[A-Za-z0-9-]{1,100}$/;
+const MODEL = /^[A-Za-z0-9][\w.:@-]{0,127}$/;
+const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+const SKILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SKILLS_DIR = { claude: ['.claude', 'skills'], codex: ['.agents', 'skills'] };
+// A header a browser can't add without a CORS preflight, which carries an Origin: a request that has it and no
+// Origin comes from a program on this computer, not from a web page.
+const LOCAL_CLIENT_HEADER = 'x-gg-login-client';
+
+let running = 0;
+
+function cliArgs(spec) {
+  // The prompt always goes in on stdin, so no text from the caller is ever a command-line argument.
+  if (spec.cli === 'claude') {
+    const sandbox = { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false };
+    return [
+      '-p',
+      ...(spec.resume ? ['--resume', spec.resume] : []),
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+      '--model',
+      spec.model,
+      // file edits only inside the workspace; shell commands run in Claude Code's own sandbox
+      '--permission-mode',
+      'acceptEdits',
+      '--settings',
+      JSON.stringify({ sandbox }),
+      // without your own settings, hooks and MCP servers unless the run asks for them
+      ...(spec.user_config ? [] : ['--setting-sources', 'project', '--strict-mcp-config']),
+      ...(spec.web ? [] : ['--disallowedTools', 'WebFetch,WebSearch']),
+    ];
+  }
+  // never ask for approval (nobody is there to answer): a command the sandbox doesn't allow just fails
+  const common = [
+    '--json',
+    '--skip-git-repo-check',
+    ...(spec.user_config ? [] : ['--ignore-user-config']),
+    '-c',
+    'approval_policy="never"',
+    '-m',
+    spec.model,
+  ];
+  const search = spec.web ? ['--search'] : [];
+  return spec.resume
+    ? [...search, 'exec', 'resume', spec.resume, ...common, '-c', 'sandbox_mode="workspace-write"', '-']
+    : [...search, 'exec', ...common, '--sandbox', 'workspace-write', '-'];
+}
+
+async function which(name) {
+  const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : [''];
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const ext of exts) {
+      const full = path.join(dir, name + ext.toLowerCase());
+      try {
+        await access(full, constants.X_OK);
+        return full;
+      } catch {
+        /* try the next one */
+      }
+    }
+  }
+  return null;
+}
+
+function capture(cmd, args) {
+  return new Promise((resolve) => {
+    const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
+    const child = spawn(cmd, args, { shell, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (c) => (out += c));
+    child.on('error', () => resolve(''));
+    child.on('close', () => resolve(out.trim().split('\n')[0].slice(0, 80)));
+    setTimeout(() => child.kill(), 10_000);
+  });
+}
+
+const clis = {};
+async function detect() {
+  for (const name of ['claude', 'codex']) {
+    const bin = await which(name);
+    clis[name] = bin ? { bin, version: await capture(bin, ['--version']) } : null;
+  }
+}
+
+const workspaceDir = (key) => path.join(root, key);
+
+async function exists(p) {
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Writes base64 files under `base`, refusing any path that would land outside it. */
+async function writeTree(base, files) {
+  for (const [rel, b64] of Object.entries(files ?? {})) {
+    const target = path.resolve(base, rel);
+    if (!target.startsWith(base + path.sep)) throw Object.assign(new Error('unsafe file path'), { status: 400 });
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, Buffer.from(b64, 'base64'));
+  }
+}
+
+const skillsOf = (spec) => [...(spec.skill ? [spec.skill] : []), ...(spec.skills ?? [])];
+
+/** A fresh workspace for a first turn, with its starting files and skills (never in your own config). */
+async function prepare(spec) {
+  const dir = workspaceDir(spec.workspace);
+  if (spec.resume) {
+    if (!(await exists(dir))) return null;
+    await utimes(dir, new Date(), new Date());
+    return dir;
+  }
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  await writeTree(dir, spec.files);
+  for (const skill of skillsOf(spec)) await writeTree(path.join(dir, ...SKILLS_DIR[spec.cli], skill.name), skill.files);
+  return dir;
+}
+
+/** Your workspace paths, written back as /workspace, so the caller never sees your user name or folders. */
+async function rewriter(dir, hide) {
+  if (!hide) return (line) => line;
+  const forms = new Set([dir]);
+  try {
+    forms.add(await realpath(dir));
+  } catch {
+    /* keep the plain path */
+  }
+  for (const f of [...forms]) forms.add(JSON.stringify(f).slice(1, -1));
+  const sorted = [...forms].sort((a, b) => b.length - a.length);
+  return (line) => {
+    for (const f of sorted) line = line.split(f).join('/workspace');
+    return line;
+  };
+}
+
+/** The CLI's own words when a turn fails (a usage limit, a sign-in that expired), so the app can show them. */
+function failureMessage(line) {
+  let d;
+  try {
+    d = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const text =
+    (d?.type === 'error' && d.message) ||
+    (d?.type === 'turn.failed' && d.error?.message) ||
+    (d?.type === 'result' && d.is_error && typeof d.result === 'string' && d.result) ||
+    null;
+  return typeof text === 'string' && text.trim() ? text.trim().slice(0, 500) : null;
+}
+
+const absent = (v) => v === undefined || v === null;
+const optionalBool = (v) => absent(v) || typeof v === 'boolean';
+const fileMap = (v) =>
+  absent(v) || (typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'));
+const validSkill = (s) => s && typeof s === 'object' && SKILL.test(s.name ?? '') && !absent(s.files) && fileMap(s.files);
+
+function validRun(s) {
+  return (
+    s &&
+    typeof s === 'object' &&
+    KEY.test(s.workspace ?? '') &&
+    ['claude', 'codex'].includes(s.cli) &&
+    MODEL.test(s.model ?? '') &&
+    typeof s.prompt === 'string' &&
+    s.prompt.length > 0 &&
+    s.prompt.length < 100_000 &&
+    (absent(s.resume) || SESSION.test(s.resume)) &&
+    (absent(s.skill) || validSkill(s.skill)) &&
+    (absent(s.skills) || (Array.isArray(s.skills) && s.skills.every(validSkill))) &&
+    fileMap(s.files) &&
+    optionalBool(s.web) &&
+    optionalBool(s.user_config) &&
+    optionalBool(s.hide_path) &&
+    (absent(s.timeout_s) || (Number.isFinite(s.timeout_s) && s.timeout_s > 0))
+  );
+}
+
+async function run(spec, who, res) {
+  const cli = clis[spec.cli];
+  const dir = cli ? await prepare(spec) : null;
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+  const emit = (obj) => res.write(JSON.stringify(obj) + '\n');
+  if (!cli) {
+    emit({ type: 'exit', exit_code: null, error: 'cli_missing' });
+    return res.end();
+  }
+  if (!dir) {
+    emit({ type: 'exit', exit_code: null, error: 'workspace_gone', version: cli.version });
+    return res.end();
+  }
+  const rewrite = await rewriter(dir, spec.hide_path !== false);
+  const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cli.bin);
+  const grouped = process.platform !== 'win32';
+  const child = spawn(cli.bin, cliArgs(spec), { cwd: dir, shell, detached: grouped, stdio: ['pipe', 'pipe', 'pipe'] });
+  running += 1;
+  const label = `${who} · ${spec.workspace} · ${spec.cli} ${spec.model}${spec.resume ? ' (follow-up)' : ''}`;
+  console.log(`  ▶ ${label}`);
+  let error = null;
+  let finished = false;
+  const kill = () => {
+    try {
+      process.kill(grouped ? -child.pid : child.pid, 'SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  };
+  const timer = setTimeout(
+    () => {
+      error = 'timeout';
+      kill();
+    },
+    Math.min(spec.timeout_s ?? 3600, 3600) * 1000,
+  );
+  // The caller went away (page closed or reloaded, run stopped): stop the CLI too.
+  res.on('close', () => {
+    if (!finished) {
+      error = error ?? 'stopped';
+      kill();
+    }
+  });
+  let stderr = '';
+  let message = null;
+  child.stderr.on('data', (c) => (stderr = (stderr + c).slice(-2000)));
+  child.stdin.on('error', () => {});
+  child.stdin.end(spec.prompt);
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    if (!line.trim()) return;
+    const out = rewrite(line);
+    message = failureMessage(out) ?? message;
+    emit({ type: 'line', line: out });
+  });
+  child.on('error', (err) => {
+    error = 'failed';
+    stderr += String(err);
+  });
+  child.on('close', (code) => {
+    finished = true;
+    clearTimeout(timer);
+    running -= 1;
+    if (code !== 0 && !error) error = 'failed';
+    console.log(`  ${error ? '✗' : '✓'} ${label}${error ? ` — ${error}` : ''}`);
+    if (error === 'failed' && stderr.trim()) console.log(`    ${rewrite(stderr.trim()).split('\n').slice(-3).join('\n    ')}`);
+    emit({ type: 'exit', exit_code: code, error, version: cli.version, ...(error && message ? { message } : {}) });
+    res.end();
+  });
+}
+
+/** The files a run made, breadth first, within the caps; skill copies and dependency folders are left out. */
+async function listFiles(dir) {
+  const found = [];
+  let level = [''];
+  while (level.length) {
+    const next = [];
+    for (const rel of level) {
+      let entries;
+      try {
+        entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const e of entries) {
+        const child = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) {
+          if (!SKIP_DIRS.has(e.name)) next.push(child);
+        } else if (e.isFile()) {
+          const st = await lstat(path.join(dir, child));
+          if (st.isFile() && st.size <= MAX_FILE_BYTES) found.push({ path: child, size: st.size });
+        }
+      }
+    }
+    level = next;
+  }
+  const kept = [];
+  let total = 0;
+  for (const f of found) {
+    if (kept.length >= MAX_FILES || total + f.size > MAX_TOTAL_BYTES) break;
+    kept.push(f);
+    total += f.size;
+  }
+  return kept;
+}
+
+async function cleanup() {
+  let entries = [];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    const dir = path.join(root, e.name);
+    try {
+      if (Date.now() - (await stat(dir)).mtimeMs > WORKSPACE_TTL_MS) await rm(dir, { recursive: true, force: true });
+    } catch {
+      /* gone already */
+    }
+  }
+}
+
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw Object.assign(new Error('too large'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const server = http.createServer(async (req, res) => {
+  const origin = req.headers.origin;
+  const send = (code, data) => {
+    if (res.headersSent) return res.end();
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(data));
+  };
+  // Only by this machine's own address (no DNS rebinding).
+  if (![`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.host)) return send(403, { error: 'bad host' });
+  // Any site may ask whether gg-login is here (and so ask you to approve it); only approved ones get further.
+  if (origin) res.setHeader('access-control-allow-origin', origin);
+  res.setHeader('vary', 'Origin');
+  res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+  res.setHeader('access-control-allow-headers', `Content-Type, ${LOCAL_CLIENT_HEADER}`);
+  // Chrome's Private Network Access: an HTTPS page calling 127.0.0.1 must be let in explicitly.
+  if (req.headers['access-control-request-private-network'] === 'true')
+    res.setHeader('access-control-allow-private-network', 'true');
+  if (req.method === 'OPTIONS') return send(204, null);
+
+  const local = !origin && req.headers[LOCAL_CLIENT_HEADER] !== undefined;
+  const allowed = local || (origin !== undefined && isAllowed(origin));
+  const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+  try {
+    if (req.method === 'GET' && url.pathname === '/health') {
+      const base = { ok: true, name: 'gg-login', version: VERSION, allowed };
+      if (!allowed) {
+        if (origin && normalizeOrigin(origin) === origin) requestApproval(origin);
+        return send(200, { ...base, denied: origin ? denied.has(origin) : false });
+      }
+      const show = (c) => (c ? { found: true, version: c.version } : { found: false });
+      return send(200, { ...base, clis: { claude: show(clis.claude), codex: show(clis.codex) } });
+    }
+    if (!allowed) return send(403, { error: 'not_allowed' });
+    const who = origin ?? 'local';
+    if (req.method === 'POST' && url.pathname === '/run') {
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') return send(415, { error: 'JSON required' });
+      const spec = await readJson(req);
+      if (!validRun(spec)) return send(400, { error: 'invalid run' });
+      if (running >= MAX_RUNS) return send(429, { error: 'busy' });
+      return await run(spec, who, res);
+    }
+    const key = url.searchParams.get('workspace') ?? '';
+    if (req.method === 'GET' && (url.pathname === '/files' || url.pathname === '/file')) {
+      if (!KEY.test(key)) return send(400, { error: 'invalid workspace' });
+      const dir = workspaceDir(key);
+      if (!(await exists(dir))) return send(404, { error: 'no such workspace' });
+      if (url.pathname === '/files') return send(200, { files: await listFiles(dir) });
+      const rel = url.searchParams.get('path') ?? '';
+      const listed = new Set((await listFiles(dir)).map((f) => f.path));
+      if (!listed.has(rel)) return send(404, { error: 'no such file' });
+      const handle = await open(path.join(dir, rel), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+      return handle.createReadStream().pipe(res);
+    }
+    return send(404, { error: 'unknown route' });
+  } catch (err) {
+    return send(err.status ?? (err instanceof SyntaxError ? 400 : 500), { error: err.message });
+  }
+});
+
+await detect();
+await mkdir(root, { recursive: true });
+await cleanup();
+setInterval(cleanup, 10 * 60_000).unref();
+
+server
+  .on('error', (err) => {
+    fail(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Is gg-login already running? (use --port to change)` : err.message);
+  })
+  .listen(port, '127.0.0.1', () => {
+    const mark = (c) => (c ? `✓ ${c.version || 'found'}` : '✗ not found');
+    const sites = [...new Set([...saved, ...sessionAllowed])].sort();
+    console.log(`
+  gg-login ${VERSION}
+  ─────────────────────────────────────
+  Listening   http://127.0.0.1:${port}
+  claude      ${mark(clis.claude)}
+  codex       ${mark(clis.codex)}
+  Allowed     ${sites.length ? sites.join('\n              ') : 'none yet: a site asks here the first time it connects'}
+
+  Keep this running while your apps use it. Ctrl+C stops it.
+${clis.claude || clis.codex ? '' : '\n  ⚠  Neither CLI is on your PATH. Install and sign in to Claude Code or Codex first.\n'}`);
+  });

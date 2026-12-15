@@ -1,0 +1,41 @@
+{
+  "name": "gg-login",
+  "version": "0.2.0",
+  "description": "Let your web app run the Claude Code and Codex CLIs your users are already signed in to, on their own computer and their own subscription",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "gg-login": "bin/gg-login.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./client.d.ts",
+      "default": "./client.mjs"
+    },
+    "./client": {
+      "types": "./client.d.ts",
+      "default": "./client.mjs"
+    },
+    "./bin/gg-login.mjs": "./bin/gg-login.mjs",
+    "./package.json": "./package.json"
+  },
+  "types": "./client.d.ts",
+  "files": [
+    "bin/",
+    "client.mjs",
+    "client.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "local",
+    "bridge",
+    "subscription"
+  ]
+}

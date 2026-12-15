@@ -1,0 +1,99 @@
+# gg-login
+
+Let your web app run **Claude Code** and **Codex** on your users' own computers, with the CLIs they're already signed in to. Model usage goes to each user's own subscription. Your servers never see their CLI credentials. gg-login has no dependencies.
+
+```
+your web app ──fetch──▶ gg-login on 127.0.0.1:5180 ──▶ claude / codex (the user's own sign-in)
+```
+
+It started as the local runner for [GG Skills](https://ggskills.genguardx.ai). Any site can use it.
+
+## For your users
+
+1. Install and sign in to [Claude Code](https://code.claude.com/docs) (`claude`) or the Codex CLI (`codex`), or both.
+2. Start gg-login and keep it running:
+
+   ```sh
+   npx gg-login --allow https://your-app.example.com
+   ```
+
+   Without `--allow`, a site asks in the terminal the first time it connects. Answer `y` to allow it for good, `o` to allow it until gg-login stops, or `N` to refuse. To see the sites you approved, run `gg-login --list`. To remove one, run `gg-login --revoke <origin>`.
+3. If the browser asks to allow access to devices on your local network, allow it.
+
+Requires Node.js 18 or later.
+
+## For your app
+
+```sh
+npm install gg-login
+```
+
+```js
+import { createClient, startCommand } from 'gg-login/client';
+
+const gg = createClient(); // http://127.0.0.1:5180
+
+const health = await gg.health(); // null while gg-login isn't running
+if (!health) show(`Run this in a terminal: ${startCommand()}`);
+else if (!health.allowed) show('Approve this site in the gg-login terminal');
+else {
+  const exit = await gg.run(
+    { workspace: 'chat-123', cli: 'claude', model: 'claude-sonnet-5-5', prompt: 'Write hello.py' },
+    { onLine: (line) => console.log(JSON.parse(line)) }, // the CLI's own JSON stream
+  );
+  for (const f of await gg.files('chat-123')) upload(f.path, await gg.file('chat-123', f.path));
+}
+```
+
+Check `health()` every couple of seconds until it says `allowed`. Each call from a site that isn't approved yet asks the user once.
+
+### A run
+
+| Field         | Default  | Purpose                                                                            |
+| ------------- | -------- | ---------------------------------------------------------------------------------- |
+| `workspace`   | required | Your id for the run's folder: letters, digits, dashes                              |
+| `cli`         | required | `claude` or `codex`                                                                |
+| `model`       | required | Passed to the CLI's `--model` / `-m`                                               |
+| `prompt`      | required | Sent on stdin, never on the command line                                           |
+| `resume`      |          | The CLI's session id from an earlier turn. Continues it in the same folder         |
+| `files`       |          | `{ path: base64 }` to put in the folder before the first turn                      |
+| `skills`      |          | `[{ name, files }]`, installed as project skills (`.claude/skills`, `.agents/skills`) |
+| `web`         | `false`  | Allow web search and fetch                                                         |
+| `user_config` | `false`  | Load the user's own CLI settings, hooks and MCP servers                            |
+| `hide_path`   | `true`   | Show the folder's real path as `/workspace`, so the user's name doesn't leak       |
+| `timeout_s`   | `3600`   | Stop after this many seconds (an hour at most)                                     |
+
+`run()` passes each line of the CLI's JSON output (`stream-json` for Claude Code, `--json` for Codex) to `onLine`. It resolves with `{ exit_code, error, version, message }`. `error` is `null` on success. Otherwise it's one of `cli_missing`, `workspace_gone`, `timeout`, `stopped`, `failed`, `not_allowed` or `busy`, and `message` carries the CLI's own error text when it gave one, such as a usage limit or an expired sign-in. Aborting the `signal` stops the CLI.
+
+### Programs on the same computer
+
+A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It sends an `x-gg-login-client` header that a web page can't send without the browser adding an `Origin`, so it needs no approval.
+
+### HTTP API
+
+If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `GET /files?workspace=`, and `GET /file?workspace=&path=`.
+
+## How it keeps users safe
+
+- It listens only on `127.0.0.1` and answers only requests addressed to it by that name, which blocks DNS rebinding. It opts in to Chrome's Private Network Access.
+- Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
+- Each run gets its own folder under the temp directory. Skills are installed there, never in the user's `~/.claude` or `~/.codex`. Folders are deleted after two hours unused.
+- The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. By default both run without the user's own settings, hooks and MCP servers, and without web access.
+- Only fixed flags, a checked model name and a checked session id go on the command line.
+- At most four runs at once. A run stops when the caller disconnects or after an hour.
+
+## Subscription terms
+
+gg-login exists so that the CLI runs **on the user's own computer, signed in as the user, for the user**. That's how personal Claude and ChatGPT plans are meant to be used. Don't use it to route other people's work through one person's subscription, or to resell access. If your app needs that, use API keys.
+
+## Options
+
+| Flag / env var                  | Default        | Purpose                                         |
+| ------------------------------- | -------------- | ----------------------------------------------- |
+| `--port`, `GG_LOGIN_PORT`       | `5180`         | Port to listen on                               |
+| `--allow`, `GG_LOGIN_ORIGINS`   |                | Sites allowed while it runs (env: comma-separated) |
+| `GG_LOGIN_HOME`                 | `~/.gg-login`  | Where approved sites are saved                  |
+
+## License
+
+MIT
