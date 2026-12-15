@@ -2,6 +2,11 @@
   "name": "gg-login",
   "version": "0.2.0",
   "description": "Let your web app run the Claude Code and Codex CLIs your users are already signed in to, on their own computer and their own subscription",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corridor/gg-login.git"
+  },
+  "homepage": "https://github.com/corridor/gg-login#readme",
   "type": "module",
   "license": "MIT",
   "bin": {

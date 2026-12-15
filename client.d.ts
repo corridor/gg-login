@@ -1,7 +1,11 @@
 export declare const DEFAULT_URL: string;
 
-/** The command your users run to start gg-login for your site (`npx gg-login --allow <origin>`). */
-export declare function startCommand(origin?: string): string;
+/** Where gg-login can be downloaded as one file. Until it is on npm, GG Skills serves the current release. */
+export declare const DOWNLOAD_URL: string;
+
+/** The command your users run to start gg-login for your site:
+ * `curl -fsSL <url> | node --input-type=module - --allow <origin>`. */
+export declare function startCommand(origin?: string, url?: string): string;
 
 export type Cli = "claude" | "codex";
 
