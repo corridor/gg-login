@@ -100,4 +100,4 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 
 ## License
 
-MIT
+[Apache 2.0](LICENSE).
