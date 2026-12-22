@@ -5,6 +5,15 @@ export declare function startCommand(origin?: string): string;
 
 export type Cli = "claude" | "codex";
 
+export type Model = {
+  /** what to pass as a run's `model` */
+  id: string;
+  /** the CLI's name for it, such as "Opus 5.6" */
+  label: string;
+  /** what the CLI says about it */
+  description?: string;
+};
+
 export type Health = {
   ok: true;
   name: "gg-login";
@@ -14,7 +23,7 @@ export type Health = {
   /** the user said no; they can restart gg-login with --allow to change that */
   denied?: boolean;
   /** only once allowed */
-  clis?: Record<Cli, { found: boolean; version?: string }>;
+  clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[] }>;
 };
 
 /** Files as base64, by path relative to their folder. */

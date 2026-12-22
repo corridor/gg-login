@@ -41,8 +41,10 @@ const health = await gg.health(); // null while gg-login isn't running
 if (!health) show(`Run this in a terminal: ${startCommand()}`);
 else if (!health.allowed) show('Approve this site in the gg-login terminal');
 else {
+  const models = health.clis.claude.models ?? []; // what this user can run right now
+  if (!models.length) return show('Install or update Claude Code');
   const exit = await gg.run(
-    { workspace: 'chat-123', cli: 'claude', model: 'claude-sonnet-5-5', prompt: 'Write hello.py' },
+    { workspace: 'chat-123', cli: 'claude', model: models[0].id, prompt: 'Write hello.py' },
     { onLine: (line) => console.log(JSON.parse(line)) }, // the CLI's own JSON stream
   );
   for (const f of await gg.files('chat-123')) upload(f.path, await gg.file('chat-123', f.path));
@@ -51,13 +53,17 @@ else {
 
 Check `health()` every couple of seconds until it says `allowed`. Each call from a site that isn't approved yet asks the user once.
 
+### Models
+
+For each CLI it finds, `health()` gives the models that CLI offers this user, as `{ id, label, description }` with its default first. The list comes from the CLI itself, so it depends on the installed version and the user's plan, and your app doesn't need one of its own. Asking for it uses none of the plan. gg-login looks again every so often while your page is checking, so a CLI that is installed or updated meanwhile shows up without a restart. `models` is empty when the CLI didn't answer.
+
 ### A run
 
 | Field         | Default  | Purpose                                                                            |
 | ------------- | -------- | ---------------------------------------------------------------------------------- |
 | `workspace`   | required | Your id for the run's folder: letters, digits, dashes                              |
 | `cli`         | required | `claude` or `codex`                                                                |
-| `model`       | required | Passed to the CLI's `--model` / `-m`                                               |
+| `model`       | required | A model's `id` from `health()`, passed to the CLI's `--model` / `-m`               |
 | `prompt`      | required | Sent on stdin, never on the command line                                           |
 | `resume`      |          | The CLI's session id from an earlier turn. Continues it in the same folder         |
 | `files`       |          | `{ path: base64 }` to put in the folder before the first turn                      |

@@ -173,6 +173,9 @@ const MAX_FILE_BYTES = 25_000_000;
 const MAX_TOTAL_BYTES = 100_000_000;
 const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', '.claude', '.agents']);
 const MAX_RUNS = 4;
+// How often a site's checks make gg-login look at the installed CLIs again, and ask them for their models again.
+const LOOK_EVERY_MS = 30_000;
+const MODELS_TTL_MS = 10 * 60_000;
 const MAX_BODY = 20_000_000;
 // A workspace nobody has used for this long is removed (a run can't last longer than an hour).
 const WORKSPACE_TTL_MS = 2 * 3600_000;
@@ -254,12 +257,109 @@ function capture(cmd, args) {
   });
 }
 
+/** Claude Code's models by the names its --model takes. Its "default" is usually one of the others: that one goes first. */
+function claudeModels(models) {
+  const main = models.find((m) => m.value === 'default')?.resolvedModel;
+  const known = models.some((m) => m.value !== 'default' && m.resolvedModel === main);
+  const listed = models
+    .filter((m) => m.value !== 'default' || !known)
+    .map((m) => {
+      // "Opus 5.6 · For complex work": the version is only in the description
+      const [name, ...rest] = (m.description ?? '').split(' · ');
+      const versioned = name.startsWith(m.displayName) || m.value === 'default';
+      return {
+        id: m.value === 'default' ? m.resolvedModel : m.value,
+        label: versioned ? name : m.displayName,
+        description: versioned ? rest.join(' · ') : m.description,
+        main: m.resolvedModel === main,
+      };
+    });
+  return listed.sort((a, b) => Number(b.main) - Number(a.main));
+}
+
+/** How to ask each CLI which models it offers. Neither starts a turn, so asking uses none of your plan. */
+const LISTING = {
+  claude: {
+    args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
+      .concat(['--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence']),
+    ask: [{ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } }],
+    read: (d) => d.type === 'control_response' && claudeModels(d.response?.response?.models ?? []),
+  },
+  codex: {
+    args: ['app-server'],
+    ask: [
+      { id: 0, method: 'initialize', params: { clientInfo: { name: 'gg-login', version: VERSION } } },
+      { method: 'initialized' },
+      { id: 1, method: 'model/list', params: {} },
+    ],
+    read: (d) =>
+      d.id === 1 &&
+      (d.result?.data ?? [])
+        .filter((m) => !m.hidden)
+        .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+        .map((m) => ({ id: m.model, label: m.displayName, description: m.description })),
+  },
+};
+
+/** The models a CLI offers right now, its default first; none when it doesn't say. */
+function listModels(name, bin) {
+  const { args, ask, read } = LISTING[name];
+  return new Promise((resolve) => {
+    const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
+    const child = spawn(bin, args, { cwd: root, shell, stdio: ['pipe', 'pipe', 'ignore'] });
+    const done = (models) => {
+      clearTimeout(timer);
+      child.stdin.end();
+      child.kill();
+      resolve(models);
+    };
+    const timer = setTimeout(() => done([]), 20_000);
+    child.on('error', () => done([]));
+    child.on('close', () => done([]));
+    child.stdin.on('error', () => {});
+    child.stdin.write(ask.map((m) => JSON.stringify(m) + '\n').join(''));
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      try {
+        const models = read(JSON.parse(line));
+        // only those a run would accept
+        if (models)
+          done(models.filter((m) => MODEL.test(m.id)).map(({ id, label, description }) => ({ id, label, description })));
+      } catch {
+        /* not the answer */
+      }
+    });
+  });
+}
+
 const clis = {};
+let looking = null;
+let lookedAt = 0;
+
 async function detect() {
-  for (const name of ['claude', 'codex']) {
-    const bin = await which(name);
-    clis[name] = bin ? { bin, version: await capture(bin, ['--version']) } : null;
-  }
+  await Promise.all(
+    ['claude', 'codex'].map(async (name) => {
+      const bin = await which(name);
+      const version = bin && (await capture(bin, ['--version']));
+      // what it listed before still holds while the CLI is the same one
+      const had = clis[name]?.bin === bin && clis[name]?.version === version ? clis[name] : null;
+      if (had?.models.length && Date.now() - had.listedAt < MODELS_TTL_MS) return;
+      const models = bin ? await listModels(name, bin) : [];
+      clis[name] = bin
+        ? { bin, version, models: models.length ? models : (had?.models ?? []), listedAt: Date.now() }
+        : null;
+    }),
+  );
+}
+
+/** Looks again now and then while a site is asking, so a CLI you install or update shows up without a restart. */
+function lookAgain() {
+  if (looking || Date.now() - lookedAt < LOOK_EVERY_MS) return;
+  looking = detect()
+    .catch(() => {}) // what it knew before still stands
+    .finally(() => {
+      looking = null;
+      lookedAt = Date.now();
+    });
 }
 
 const workspaceDir = (key) => path.join(root, key);
@@ -525,7 +625,8 @@ const server = http.createServer(async (req, res) => {
         if (origin && normalizeOrigin(origin) === origin) requestApproval(origin);
         return send(200, { ...base, denied: origin ? denied.has(origin) : false });
       }
-      const show = (c) => (c ? { found: true, version: c.version } : { found: false });
+      lookAgain();
+      const show = (c) => (c ? { found: true, version: c.version, models: c.models } : { found: false });
       return send(200, { ...base, clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
     if (!allowed) return send(403, { error: 'not_allowed' });
@@ -556,8 +657,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-await detect();
 await mkdir(root, { recursive: true });
+await detect();
+lookedAt = Date.now();
 await cleanup();
 setInterval(cleanup, 10 * 60_000).unref();
 
