@@ -3,12 +3,9 @@
 
 export const DEFAULT_URL = 'http://127.0.0.1:5180';
 
-/** Where gg-login can be downloaded as one file. Until it is on npm, GG Skills serves the current release. */
-export const DOWNLOAD_URL = 'https://ggskills.genguardx.ai/gg-login.mjs';
-
-/** The command your users run to start gg-login for your site (downloads it, so it needs only Node 18+). */
-export const startCommand = (origin = globalThis.location?.origin, url = DOWNLOAD_URL) =>
-  `curl -fsSL ${url} | node --input-type=module -${origin ? ` --allow ${origin}` : ''}`;
+/** The command your users run to start gg-login for your site, from npm (needs Node 18+). */
+export const startCommand = (origin = globalThis.location?.origin) =>
+  `npx -y gg-login@latest${origin ? ` --allow ${origin}` : ''}`;
 
 /**
  * @param {{ url?: string, local?: boolean }} [options] `local: true` from a program on the same computer (not a

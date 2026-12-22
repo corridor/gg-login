@@ -14,12 +14,12 @@ It started as the local runner for [GG Skills](https://ggskills.genguardx.ai). A
 2. Start gg-login and keep it running:
 
    ```sh
-   curl -fsSL https://ggskills.genguardx.ai/gg-login.mjs | node --input-type=module - --allow https://your-app.example.com
+   npx -y gg-login@latest --allow https://your-app.example.com
    ```
 
-   gg-login isn't on npm yet, so for now [GG Skills](https://ggskills.genguardx.ai) serves the current release as one file. Once it is on npm, `npx gg-login --allow https://your-app.example.com` does the same. From a clone of this repository, run `node bin/gg-login.mjs`.
+   From a clone of this repository, run `node bin/gg-login.mjs`.
 
-   Without `--allow`, a site asks in the terminal the first time it connects. Answer `y` to allow it for good, `o` to allow it until gg-login stops, or `N` to refuse. To see the sites you approved, run `gg-login --list`. To remove one, run `gg-login --revoke <origin>`.
+   Without `--allow`, a site asks in the terminal the first time it connects. Answer `y` to allow it for good, `o` to allow it until gg-login stops, or `N` to refuse. To see the sites you approved, run `npx gg-login --list`. To remove one, run `npx gg-login --revoke <origin>`.
 3. If the browser asks to allow access to devices on your local network, allow it.
 
 Requires Node.js 18 or later.
@@ -27,10 +27,10 @@ Requires Node.js 18 or later.
 ## For your app
 
 ```sh
-npm install github:corridor/gg-login#v0.2.0
+npm install gg-login
 ```
 
-Until gg-login is on npm, install it from GitHub. `startCommand()` gives your users the download command above.
+`startCommand()` gives your users the `npx` command above.
 
 ```js
 import { createClient, startCommand } from 'gg-login/client';
@@ -97,6 +97,10 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 | `--port`, `GG_LOGIN_PORT`       | `5180`         | Port to listen on                               |
 | `--allow`, `GG_LOGIN_ORIGINS`   |                | Sites allowed while it runs (env: comma-separated) |
 | `GG_LOGIN_HOME`                 | `~/.gg-login`  | Where approved sites are saved                  |
+
+## Releasing
+
+Bump `version` in `package.json`, merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
 
 ## License
 

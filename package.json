@@ -1,6 +1,6 @@
 {
   "name": "gg-login",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Let your web app run the Claude Code and Codex CLIs your users are already signed in to, on their own computer and their own subscription",
   "repository": {
     "type": "git",

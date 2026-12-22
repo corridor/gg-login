@@ -1,0 +1,58 @@
+# Publishes gg-login to npm when a GitHub release is published.
+#
+# To release: bump `version` in package.json, merge to main, then publish a GitHub release
+# tagged `v<version>` (for example `v0.3.0`).
+#
+# npm accepts the upload through trusted publishing: the package trusts this workflow file
+# in corridor/gg-login, run in the `npm` environment, so no token is stored here. Renaming
+# this file or the environment means updating the publisher on npm too.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/gg-login
+    permissions:
+      contents: read
+      # Trusted publishing, and the provenance npm shows with the package.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@11
+      - name: Check the tag matches package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release is tagged $TAG, but package.json says version $version. Tag it v$version."
+            exit 1
+          fi
+      - name: Check the program starts
+        run: node bin/gg-login.mjs --help
+      - name: Publish
+        run: |
+          version=$(node -p "require('./package.json').version")
+          # A retried run skips what an earlier attempt published.
+          if npm view "gg-login@$version" version > /dev/null 2>&1; then
+            echo "gg-login@$version is already published"
+          else
+            npm publish --access public
+          fi

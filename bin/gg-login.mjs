@@ -4,13 +4,13 @@
 // and never holds or sends your CLI credentials.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { constants, createReadStream, openSync } from 'node:fs';
+import { constants, createReadStream, openSync, readFileSync } from 'node:fs';
 import { access, lstat, mkdir, open, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '0.2.0';
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are signed in to, for the sites you approve.
 
 Usage: gg-login [--allow <origin>]... [--port <n>]
@@ -113,7 +113,7 @@ if (opts.revoke) {
   process.exit(0);
 }
 
-/** The terminal to ask in, even when this program itself came in on stdin (`curl … | node`). */
+/** The terminal to ask in, even when stdin is something else. */
 function terminalInput() {
   if (process.platform !== 'win32') {
     try {
