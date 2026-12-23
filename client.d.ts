@@ -40,6 +40,11 @@ export type RunSpec = {
   resume?: string | null;
   /** Files to put in the folder before the first turn. */
   files?: FileMap | null;
+  /** A public GitHub repository to check out in the folder before the first turn, at one commit (needs git). `files`
+   * then go over it. Its own `.claude`, `.codex` and `.mcp.json` are left out. */
+  repo?: { url: string; commit: string } | null;
+  /** Paths to delete from the folder before the first turn. */
+  deleted?: string[] | null;
   /** Agent skills to install in the folder (`.claude/skills/<name>` or `.agents/skills/<name>`). */
   skills?: { name: string; files: FileMap }[] | null;
   /** One skill, same as `skills: [skill]`. */
@@ -75,6 +80,8 @@ export type Client = {
   files(workspace: string): Promise<{ path: string; size: number }[]>;
   /** One of those files, or null. */
   file(workspace: string, path: string): Promise<Blob | null>;
+  /** For a run with a `repo`: what differs from its commit. Null when there's no such run, or too much changed. */
+  changes(workspace: string): Promise<{ files: FileMap; deleted: string[] } | null>;
 };
 
 export declare function createClient(options?: { url?: string; local?: boolean }): Client;

@@ -79,5 +79,10 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
     return res.ok ? res.blob() : null;
   }
 
-  return { url, health, run, files, file };
+  async function changes(workspace) {
+    const res = await fetch(`${url}/changes?workspace=${encodeURIComponent(workspace)}`, { cache: 'no-store', headers });
+    return res.ok ? res.json() : null;
+  }
+
+  return { url, health, run, files, file, changes };
 }

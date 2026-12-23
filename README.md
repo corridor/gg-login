@@ -67,6 +67,8 @@ For each CLI it finds, `health()` gives the models that CLI offers this user, as
 | `prompt`      | required | Sent on stdin, never on the command line                                           |
 | `resume`      |          | The CLI's session id from an earlier turn. Continues it in the same folder         |
 | `files`       |          | `{ path: base64 }` to put in the folder before the first turn                      |
+| `repo`        |          | `{ url, commit }`: a public GitHub repository to check out in the folder first, whole, at that commit. Needs git |
+| `deleted`     |          | Paths to delete from the folder before the first turn                              |
 | `skills`      |          | `[{ name, files }]`, installed as project skills (`.claude/skills`, `.agents/skills`) |
 | `web`         | `false`  | Allow web search and fetch                                                         |
 | `user_config` | `false`  | Load the user's own CLI settings, hooks and MCP servers                            |
@@ -75,13 +77,19 @@ For each CLI it finds, `health()` gives the models that CLI offers this user, as
 
 `run()` passes each line of the CLI's JSON output (`stream-json` for Claude Code, `--json` for Codex) to `onLine`. It resolves with `{ exit_code, error, version, message }`. `error` is `null` on success. Otherwise it's one of `cli_missing`, `workspace_gone`, `timeout`, `stopped`, `failed`, `not_allowed` or `busy`, and `message` carries the CLI's own error text when it gave one, such as a usage limit or an expired sign-in. Aborting the `signal` stops the CLI.
 
+### Working in a repository
+
+Give a run a `repo` and the CLI works in the whole repository. gg-login downloads it from GitHub once and keeps it for a week, so later runs start in seconds. `files` and `deleted` then make the changes your app already has. Afterwards `gg.changes(workspace)` gives what differs from the commit, however big the repository is: `{ files: { path: base64 }, deleted: [path] }`, without what its `.gitignore` leaves out.
+
+The repository's own `.claude`, `.codex` and `.mcp.json` are left out, because they could run hooks and programs on the user's computer. Links in the repository are written as plain files.
+
 ### Programs on the same computer
 
 A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It sends an `x-gg-login-client` header that a web page can't send without the browser adding an `Origin`, so it needs no approval.
 
 ### HTTP API
 
-If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `GET /files?workspace=`, and `GET /file?workspace=&path=`.
+If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`.
 
 ## How it keeps users safe
 

@@ -2,11 +2,12 @@
 // gg-login: lets a web app (or any local program) run the Claude Code and Codex CLIs you are already signed in to,
 // on this computer and on your own subscription. It listens on 127.0.0.1 only, answers only the sites you approve,
 // and never holds or sends your CLI credentials.
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { constants, createReadStream, openSync, readFileSync } from 'node:fs';
-import { access, lstat, mkdir, open, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { access, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { devNull, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -168,6 +169,8 @@ function requestApproval(origin) {
 // ── running the CLIs ────────────────────────────────────────────────────────────────────────────────────────────
 
 const root = path.join(tmpdir(), 'gg-login');
+// The repositories runs have asked for, each at one commit, so only the first run downloads it.
+const reposRoot = path.join(tmpdir(), 'gg-login-repos');
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 25_000_000;
 const MAX_TOTAL_BYTES = 100_000_000;
@@ -179,6 +182,11 @@ const MODELS_TTL_MS = 10 * 60_000;
 const MAX_BODY = 20_000_000;
 // A workspace nobody has used for this long is removed (a run can't last longer than an hour).
 const WORKSPACE_TTL_MS = 2 * 3600_000;
+const REPO_TTL_MS = 7 * 24 * 3600_000;
+const REPO_URL = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+// What a repository could use to change how a CLI runs on your computer: hooks, MCP servers and settings.
+const CLI_CONFIG = ['.claude', '.codex', '.mcp.json'];
 const KEY = /^[A-Za-z0-9-]{1,100}$/;
 const MODEL = /^[A-Za-z0-9][\w.:@-]{0,127}$/;
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
@@ -363,6 +371,126 @@ function lookAgain() {
 }
 
 const workspaceDir = (key) => path.join(root, key);
+// Next to the workspace, not in it, so nothing a CLI writes there can change what gg-login's own git does.
+const indexFile = (key) => path.join(root, `${key}.index`);
+const repoFile = (key) => path.join(root, `${key}.repo`);
+
+/** Runs git and resolves to its output. Your own git settings only apply to downloads, which may need your proxy. */
+function git(args, { env = {}, own = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, {
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: '0',
+        ...(own ? {} : { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }),
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const out = [];
+    let err = '';
+    child.stdout.on('data', (c) => out.push(c));
+    child.stderr.on('data', (c) => (err = (err + c).slice(-2000)));
+    child.on('error', reject);
+    child.on('close', (code) =>
+      code === 0 ? resolve(Buffer.concat(out).toString()) : reject(new Error(err.trim() || `git ended with ${code}`)),
+    );
+  });
+}
+
+/** A message for the person at the page, which the run ends with. */
+const refuse = (message) => Object.assign(new Error(message), { shown: message });
+
+const downloads = new Map();
+
+/** The repository's git folder with the commit in it, downloaded unless it's already here. */
+function download({ url, commit }) {
+  const dir = path.join(reposRoot, createHash('sha256').update(`${url}@${commit}`).digest('hex').slice(0, 32));
+  const get = async () => {
+    if (await exists(dir)) {
+      await utimes(dir, new Date(), new Date());
+      return dir;
+    }
+    const part = `${dir}.${process.pid}.part`;
+    await rm(part, { recursive: true, force: true });
+    await mkdir(reposRoot, { recursive: true });
+    console.log(`  ↓ ${url}`);
+    try {
+      await git(['init', '-q', '--bare', part]);
+      await git([`--git-dir=${part}`, 'fetch', '-q', '--depth', '1', url, commit], { own: true });
+      await rename(part, dir);
+    } catch (err) {
+      await rm(part, { recursive: true, force: true });
+      console.log(`    ${err.message}`);
+      throw refuse(err.code === 'ENOENT' ? 'Install git, then try again.' : `Couldn't download ${url}. Try again.`);
+    }
+    return dir;
+  };
+  if (!downloads.has(dir)) downloads.set(dir, get().finally(() => downloads.delete(dir)));
+  return downloads.get(dir);
+}
+
+// A link in a repository could lead out of the folder, so links are written as plain files.
+const inRepo = (gitDir, key, args) =>
+  git(['-c', 'core.symlinks=false', `--git-dir=${gitDir}`, `--work-tree=${workspaceDir(key)}`, '-C', workspaceDir(key), ...args], {
+    env: { GIT_INDEX_FILE: indexFile(key) },
+  });
+
+/** Puts the whole repository in the run's folder. The index beside it goes on saying what the commit has. */
+async function checkOut(key, repo) {
+  for (let tries = 1; ; tries++) {
+    const gitDir = await download(repo);
+    try {
+      await inRepo(gitDir, key, ['read-tree', repo.commit]);
+      await inRepo(gitDir, key, ['checkout-index', '-a', '-f', '-q', '-u']);
+      await writeFile(repoFile(key), gitDir);
+      break;
+    } catch (err) {
+      console.log(`    ${err.message}`);
+      if (tries > 1) throw refuse(`Couldn't open ${repo.url}. Try again.`);
+      // a copy the system has cleaned out in part
+      await rm(gitDir, { recursive: true, force: true });
+    }
+  }
+  for (const name of CLI_CONFIG) await rm(path.join(workspaceDir(key), name), { recursive: true, force: true });
+}
+
+const ours = (rel) => rel.split('/').some((part) => SKIP_DIRS.has(part)) || CLI_CONFIG.includes(rel.split('/')[0]);
+
+/** What differs from the repository's commit: the files added or changed, in base64, and the paths deleted. What the
+ * repository ignores is left out. Null for a run that had no repository. */
+async function changesOf(key) {
+  let gitDir;
+  try {
+    gitDir = await readFile(repoFile(key), 'utf8');
+  } catch {
+    return null;
+  }
+  const out = await inRepo(gitDir, key, ['ls-files', '-z', '-m', '-d', '-o', '--exclude-standard']);
+  const files = {};
+  const deleted = [];
+  let total = 0;
+  for (const rel of [...new Set(out.split('\0'))].filter((p) => p && !ours(p)).sort()) {
+    const full = path.join(workspaceDir(key), rel);
+    let st;
+    try {
+      st = await lstat(full);
+    } catch {
+      deleted.push(rel);
+      continue;
+    }
+    if (!st.isFile()) continue;
+    total += st.size;
+    if (total > MAX_BODY) throw Object.assign(new Error('too many changes'), { status: 413 });
+    const handle = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      files[rel] = (await handle.readFile()).toString('base64');
+    } finally {
+      await handle.close();
+    }
+  }
+  return { files, deleted };
+}
 
 async function exists(p) {
   try {
@@ -373,11 +501,17 @@ async function exists(p) {
   }
 }
 
-/** Writes base64 files under `base`, refusing any path that would land outside it. */
+/** A path under `base`, refusing one that would land outside it. */
+function inside(base, rel) {
+  const target = path.resolve(base, rel);
+  if (!target.startsWith(base + path.sep)) throw Object.assign(new Error('unsafe file path'), { status: 400 });
+  return target;
+}
+
+/** Writes base64 files under `base`. */
 async function writeTree(base, files) {
   for (const [rel, b64] of Object.entries(files ?? {})) {
-    const target = path.resolve(base, rel);
-    if (!target.startsWith(base + path.sep)) throw Object.assign(new Error('unsafe file path'), { status: 400 });
+    const target = inside(base, rel);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, Buffer.from(b64, 'base64'));
   }
@@ -390,11 +524,15 @@ async function prepare(spec) {
   const dir = workspaceDir(spec.workspace);
   if (spec.resume) {
     if (!(await exists(dir))) return null;
-    await utimes(dir, new Date(), new Date());
+    for (const kept of [dir, indexFile(spec.workspace), repoFile(spec.workspace)])
+      if (await exists(kept)) await utimes(kept, new Date(), new Date());
     return dir;
   }
-  await rm(dir, { recursive: true, force: true });
+  for (const old of [dir, indexFile(spec.workspace), repoFile(spec.workspace)])
+    await rm(old, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
+  if (spec.repo) await checkOut(spec.workspace, spec.repo);
+  for (const rel of spec.deleted ?? []) await rm(inside(dir, rel), { force: true });
   await writeTree(dir, spec.files);
   for (const skill of skillsOf(spec)) await writeTree(path.join(dir, ...SKILLS_DIR[spec.cli], skill.name), skill.files);
   return dir;
@@ -453,6 +591,8 @@ function validRun(s) {
     (absent(s.skill) || validSkill(s.skill)) &&
     (absent(s.skills) || (Array.isArray(s.skills) && s.skills.every(validSkill))) &&
     fileMap(s.files) &&
+    (absent(s.repo) || (REPO_URL.test(s.repo.url ?? '') && COMMIT.test(s.repo.commit ?? ''))) &&
+    (absent(s.deleted) || (Array.isArray(s.deleted) && s.deleted.every((p) => typeof p === 'string' && p))) &&
     optionalBool(s.web) &&
     optionalBool(s.user_config) &&
     optionalBool(s.hide_path) &&
@@ -462,11 +602,24 @@ function validRun(s) {
 
 async function run(spec, who, res) {
   const cli = clis[spec.cli];
-  const dir = cli ? await prepare(spec) : null;
+  let dir = null;
+  let refused = null;
+  try {
+    dir = cli ? await prepare(spec) : null;
+  } catch (err) {
+    if (!err.shown) throw err;
+    refused = err.shown;
+  }
+  // stopped while the repository was on its way
+  if (res.destroyed) return;
   res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
   const emit = (obj) => res.write(JSON.stringify(obj) + '\n');
   if (!cli) {
     emit({ type: 'exit', exit_code: null, error: 'cli_missing' });
+    return res.end();
+  }
+  if (refused) {
+    emit({ type: 'exit', exit_code: null, error: 'failed', message: refused, version: cli.version });
     return res.end();
   }
   if (!dir) {
@@ -567,16 +720,21 @@ async function listFiles(dir) {
 }
 
 async function cleanup() {
+  await cleanOut(root, WORKSPACE_TTL_MS);
+  await cleanOut(reposRoot, REPO_TTL_MS);
+}
+
+async function cleanOut(folder, ttl) {
   let entries = [];
   try {
-    entries = await readdir(root, { withFileTypes: true });
+    entries = await readdir(folder, { withFileTypes: true });
   } catch {
     return;
   }
   for (const e of entries) {
-    const dir = path.join(root, e.name);
+    const dir = path.join(folder, e.name);
     try {
-      if (Date.now() - (await stat(dir)).mtimeMs > WORKSPACE_TTL_MS) await rm(dir, { recursive: true, force: true });
+      if (Date.now() - (await stat(dir)).mtimeMs > ttl) await rm(dir, { recursive: true, force: true });
     } catch {
       /* gone already */
     }
@@ -639,10 +797,14 @@ const server = http.createServer(async (req, res) => {
       return await run(spec, who, res);
     }
     const key = url.searchParams.get('workspace') ?? '';
-    if (req.method === 'GET' && (url.pathname === '/files' || url.pathname === '/file')) {
+    if (req.method === 'GET' && (['/files', '/file', '/changes'].includes(url.pathname))) {
       if (!KEY.test(key)) return send(400, { error: 'invalid workspace' });
       const dir = workspaceDir(key);
       if (!(await exists(dir))) return send(404, { error: 'no such workspace' });
+      if (url.pathname === '/changes') {
+        const changes = await changesOf(key);
+        return changes ? send(200, changes) : send(404, { error: 'no repository' });
+      }
       if (url.pathname === '/files') return send(200, { files: await listFiles(dir) });
       const rel = url.searchParams.get('path') ?? '';
       const listed = new Set((await listFiles(dir)).map((f) => f.path));
