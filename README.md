@@ -107,6 +107,16 @@ The events are `text`, `call`, `usage` and `retry` (Codex starts its reply again
 
 Here the model has no shell, files, browser, web search or MCP servers, only your tool. `error` is `unsafe` when Codex can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0.
 
+### Browser extensions
+
+A Chrome (or Edge) extension can use gg-login too. Its address is `chrome-extension://<id>`, and you approve that one id, never extensions in general:
+
+```sh
+npx -y gg-login@latest --allow chrome-extension://abcdefghijklmnopabcdefghijklmnop
+```
+
+Make the calls from the extension's background service worker (give it `http://127.0.0.1:5180/*` under `host_permissions`), so that the request carries the extension's own origin. Don't make them from a content script on someone else's site: those calls count as that site's, and approving the site would let everything running on it use your subscription.
+
 ### Programs on the same computer
 
 A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It sends an `x-gg-login-client` header that a web page can't send without the browser adding an `Origin`, so it needs no approval.

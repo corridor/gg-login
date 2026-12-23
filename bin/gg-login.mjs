@@ -11,6 +11,7 @@ import { devNull, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import * as answer from './ask.mjs';
+import { isExtensionOrigin, normalizeOrigin } from './origin.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are signed in to, for the sites you approve.
@@ -18,7 +19,8 @@ const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are si
 Usage: gg-login [--allow <origin>]... [--port <n>]
        gg-login --list | --revoke <origin> | --help
 
-  --allow <origin>    Let this site use gg-login while it runs (e.g. https://app.example.com)
+  --allow <origin>    Let this site use gg-login while it runs (e.g. https://app.example.com),
+                      or one browser extension (chrome-extension://<its 32-letter id>)
   --port <n>          Port to listen on (default 5180, or GG_LOGIN_PORT)
   --list              Show the sites you approved for good
   --revoke <origin>   Forget a site you approved
@@ -30,16 +32,6 @@ A site that isn't allowed asks you in this terminal the first time it connects.`
 function fail(msg) {
   console.error(msg);
   process.exit(1);
-}
-
-/** `https://app.example.com` from anything that parses as an http(s) URL; null otherwise. */
-function normalizeOrigin(s) {
-  try {
-    const u = new URL(s);
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : null;
-  } catch {
-    return null;
-  }
 }
 
 function parseArgs(argv) {
@@ -144,7 +136,7 @@ function requestApproval(origin) {
       const rl = createInterface({ input, output: process.stdout });
       const answer = await new Promise((resolve) =>
         rl.question(
-          `\n  ? ${origin} wants to run Claude Code / Codex on this computer, on your subscription.\n    Allow it? [y = always / o = only until gg-login stops / N] `,
+          `\n  ? ${isExtensionOrigin(origin) ? `The browser extension ${origin}` : origin} wants to run Claude Code / Codex on this computer, on your subscription.\n    Allow it? [y = always / o = only until gg-login stops / N] `,
           resolve,
         ),
       );
