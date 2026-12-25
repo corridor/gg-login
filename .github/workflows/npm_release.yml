@@ -45,6 +45,8 @@ jobs:
             echo "::error::The release is tagged $TAG, but package.json says version $version. Tag it v$version."
             exit 1
           fi
+      - name: Test
+        run: npm test
       - name: Check the program starts
         run: node bin/gg-login.mjs --help
       - name: Publish

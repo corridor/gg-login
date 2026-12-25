@@ -25,11 +25,12 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
     }
   }
 
-  async function run(spec, { signal, onLine } = {}) {
+  /** Posts JSON and passes on each event of the answer until its exit. */
+  async function stream(route, spec, signal, onEvent) {
     let exit = { type: 'exit', exit_code: null, error: 'failed', message: 'Lost contact with gg-login.' };
     let res;
     try {
-      res = await fetch(`${url}/run`, {
+      res = await fetch(`${url}${route}`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify(spec),
@@ -57,8 +58,8 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
           nl = buffer.indexOf('\n');
           if (!raw.trim()) continue;
           const msg = JSON.parse(raw);
-          if (msg.type === 'line' && typeof msg.line === 'string') onLine?.(msg.line);
-          else if (msg.type === 'exit') exit = msg;
+          if (msg.type === 'exit') exit = msg;
+          else onEvent(msg);
         }
       }
     } catch {
@@ -66,6 +67,29 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
     }
     return exit;
   }
+
+  const run = (spec, { signal, onLine } = {}) =>
+    stream('/run', spec, signal, (msg) => {
+      if (msg.type === 'line' && typeof msg.line === 'string') onLine?.(msg.line);
+    });
+
+  const ask = (spec, { signal, onEvent } = {}) => stream('/ask', spec, signal, (msg) => onEvent?.(msg));
+
+  async function command(route, cli) {
+    try {
+      const res = await fetch(`${url}${route}`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cli }),
+      });
+      return res.ok ? await res.json() : { ok: false, error: res.status === 403 ? 'not_allowed' : 'failed' };
+    } catch {
+      return { ok: false, error: 'failed', message: 'Lost contact with gg-login.' };
+    }
+  }
+
+  const warm = (cli = 'codex') => command('/warm', cli);
+  const login = (cli = 'codex') => command('/login', cli);
 
   async function files(workspace) {
     const res = await fetch(`${url}/files?workspace=${encodeURIComponent(workspace)}`, { cache: 'no-store', headers });
@@ -84,5 +108,5 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
     return res.ok ? res.json() : null;
   }
 
-  return { url, health, run, files, file, changes };
+  return { url, health, run, ask, warm, login, files, file, changes };
 }

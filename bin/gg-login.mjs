@@ -10,6 +10,7 @@ import { access, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, st
 import { devNull, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import * as answer from './ask.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are signed in to, for the sites you approve.
@@ -197,6 +198,7 @@ const SKILLS_DIR = { claude: ['.claude', 'skills'], codex: ['.agents', 'skills']
 const LOCAL_CLIENT_HEADER = 'x-gg-login-client';
 
 let running = 0;
+let asks = 0;
 
 function cliArgs(spec) {
   // The prompt always goes in on stdin, so no text from the caller is ever a command-line argument.
@@ -350,10 +352,13 @@ async function detect() {
       const version = bin && (await capture(bin, ['--version']));
       // what it listed before still holds while the CLI is the same one
       const had = clis[name]?.bin === bin && clis[name]?.version === version ? clis[name] : null;
+      // can change at any time, so it's asked every time
+      const signedIn = bin && name === 'codex' ? await answer.signIn(bin) : null;
+      if (had) had.signedIn = signedIn;
       if (had?.models.length && Date.now() - had.listedAt < MODELS_TTL_MS) return;
       const models = bin ? await listModels(name, bin) : [];
       clis[name] = bin
-        ? { bin, version, models: models.length ? models : (had?.models ?? []), listedAt: Date.now() }
+        ? { bin, version, models: models.length ? models : (had?.models ?? []), listedAt: Date.now(), signedIn }
         : null;
     }),
   );
@@ -683,6 +688,33 @@ async function run(spec, who, res) {
   });
 }
 
+/** One model call with pictures (see ask.mjs), as events and then one exit. */
+async function runAsk(spec, who, res) {
+  const cli = clis[spec.cli];
+  const stopped = new AbortController();
+  res.on('close', () => stopped.abort());
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+  res.flushHeaders();
+  res.socket?.setNoDelay(true);
+  const emit = (obj) => res.write(JSON.stringify(obj) + '\n');
+  const label = `${who} · asks ${spec.cli} ${spec.model ?? '(its default model)'}`;
+  let exit = { type: 'exit', error: null, version: cli?.version };
+  asks += 1;
+  try {
+    if (!cli) throw Object.assign(new Error('Codex is not installed.'), { error: 'cli_missing' });
+    await answer.ask(cli.bin, spec, { emit, signal: stopped.signal });
+    console.log(`  ✓ ${label}`);
+  } catch (err) {
+    exit = { ...exit, error: err.error ?? 'failed', message: err.message };
+    if (err.error === 'signed_out') cli.signedIn = 'none';
+    console.log(`  ✗ ${label} — ${exit.error}${exit.error === 'stopped' ? '' : `: ${err.message}`}`);
+  } finally {
+    asks -= 1;
+  }
+  emit(exit);
+  res.end();
+}
+
 /** The files a run made, breadth first, within the caps; skill copies and dependency folders are left out. */
 async function listFiles(dir) {
   const found = [];
@@ -784,8 +816,11 @@ const server = http.createServer(async (req, res) => {
         return send(200, { ...base, denied: origin ? denied.has(origin) : false });
       }
       lookAgain();
-      const show = (c) => (c ? { found: true, version: c.version, models: c.models } : { found: false });
-      return send(200, { ...base, clis: { claude: show(clis.claude), codex: show(clis.codex) } });
+      const show = (c) =>
+        c
+          ? { found: true, version: c.version, models: c.models, ...(c.signedIn ? { signed_in: c.signedIn } : {}) }
+          : { found: false };
+      return send(200, { ...base, can: ['run', 'ask'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
     if (!allowed) return send(403, { error: 'not_allowed' });
     const who = origin ?? 'local';
@@ -795,6 +830,33 @@ const server = http.createServer(async (req, res) => {
       if (!validRun(spec)) return send(400, { error: 'invalid run' });
       if (running >= MAX_RUNS) return send(429, { error: 'busy' });
       return await run(spec, who, res);
+    }
+    if (req.method === 'POST' && ['/ask', '/warm', '/login'].includes(url.pathname)) {
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') return send(415, { error: 'JSON required' });
+      const spec = await readJson(req);
+      if (url.pathname === '/ask') {
+        if (!answer.validAsk(spec, MODEL)) return send(400, { error: 'invalid call' });
+        if (asks >= MAX_RUNS) return send(429, { error: 'busy' });
+        return await runAsk(spec, who, res);
+      }
+      if (spec?.cli !== 'codex') return send(400, { error: 'invalid cli' });
+      // Opening a sign-in page is for the person at this computer to start, not for a site.
+      if (url.pathname === '/login' && !local) return send(403, { error: 'not_allowed' });
+      // it may have been installed a moment ago
+      if (!clis.codex) await detect();
+      if (!clis.codex) return send(200, { ok: false, error: 'cli_missing' });
+      try {
+        if (url.pathname === '/warm') await answer.warm(clis.codex.bin);
+        else {
+          const ok = await answer.logIn(clis.codex.bin);
+          clis.codex.listedAt = 0; // the models depend on the plan
+          await detect();
+          return send(200, { ok, signed_in: clis.codex?.signedIn ?? null, ...(ok ? {} : { error: 'failed' }) });
+        }
+        return send(200, { ok: true });
+      } catch (err) {
+        return send(200, { ok: false, error: err.error ?? 'failed', message: err.message });
+      }
     }
     const key = url.searchParams.get('workspace') ?? '';
     if (req.method === 'GET' && (['/files', '/file', '/changes'].includes(url.pathname))) {
@@ -819,6 +881,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+answer.setUp({ version: VERSION, workdir: path.join(home, 'empty') });
+process.on('exit', answer.stopNow);
 await mkdir(root, { recursive: true });
 await detect();
 lookedAt = Date.now();

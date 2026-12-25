@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, after, it as test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createClient } from '../client.mjs';
+
+const SITE = 'https://app.example.com';
+const started = [];
+after(() => started.forEach((s) => (s.child.kill(), rmSync(s.dir, { recursive: true, force: true }))));
+
+let port = 5300 + (process.pid % 500);
+/** A gg-login of its own, over a Codex that behaves as `mode` says. */
+async function ggLogin(mode) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'gg-test-'));
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  const codex = path.join(bin, 'codex');
+  copyFileSync(new URL('../fixtures/codex-stub.mjs', import.meta.url), codex + '.mjs');
+  writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${codex}.mjs" "$@"\n`);
+  chmodSync(codex, 0o755);
+  const set = (m) => writeFileSync(path.join(bin, 'mode'), m);
+  set(mode);
+  const p = ++port;
+  const child = spawn(process.execPath, [new URL('../bin/gg-login.mjs', import.meta.url).pathname, '--port', p, '--allow', SITE], {
+    env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, GG_LOGIN_HOME: path.join(dir, 'home'), TMPDIR: dir, OPENAI_API_KEY: 'sk-secret' },
+    stdio: 'ignore',
+  });
+  const url = `http://127.0.0.1:${p}`;
+  const gg = createClient({ url, local: true });
+  const s = { dir, bin, codex, child, url, gg, set };
+  s.log = () => readFileSync(path.join(bin, 'log'), 'utf8').trim().split('\n').map(JSON.parse); // prettier-ignore
+  s.got = (method) => s.log().filter((l) => l.got?.method === method).map((l) => l.got.params); // prettier-ignore
+  started.push(s);
+  for (let i = 0; i < 100 && !(s.health = await gg.health()); i++) await sleep(50);
+  assert.ok(s.health, 'gg-login started');
+  return s;
+}
+
+const tool = { name: 'act', description: 'Act.', input: { type: 'object' }, reply: 'Got it.' };
+const spec = { cli: 'codex', system: 'Be brief.', prompt: 'Go', effort: 'low', tool, images: [{ type: 'image/jpeg', data: '/9g=' }] };
+async function ask(s, more = {}, options = {}) {
+  const events = [];
+  const exit = await s.gg.ask({ ...spec, ...more }, { onEvent: (e) => events.push(e), ...options });
+  return { exit, events };
+}
+
+describe('gg-login', { concurrency: 4 }, () => {
+test('a call hands over the tool call once and keeps a locked-down Codex open', async () => {
+  const s = await ggLogin('ok');
+  assert.deepEqual(s.health.can, ['run', 'ask']);
+  assert.equal(s.health.clis.codex.signed_in, 'chatgpt');
+  assert.deepEqual(await s.gg.warm(), { ok: true });
+  for (let i = 0; i < 2; i++) {
+    const { exit, events } = await ask(s);
+    assert.equal(exit.error, null, exit.message);
+    assert.deepEqual(events, [
+      { type: 'call', arguments: { lines: ['click 1 2'] } },
+      { type: 'usage', input_tokens: 10, output_tokens: 2 },
+    ]);
+  }
+  const servers = s.log().filter((l) => l.args?.includes('web_search="disabled"'));
+  assert.equal(servers.length, 1, 'one Codex for both calls');
+  const line = servers[0].args.join(' ');
+  for (const part of ['--disable shell_tool', '--disable apps', 'mcp_servers.notes.enabled=false']) assert.match(line, new RegExp(part));
+  assert.ok(!servers[0].env.includes('OPENAI_API_KEY'));
+  assert.match(servers[0].cwd, /home\/empty$/);
+  const [thread] = s.got('thread/start');
+  assert.equal(thread.sandbox, 'read-only');
+  assert.equal(thread.approvalPolicy, 'never');
+  assert.equal(thread.ephemeral, true);
+  assert.equal(thread.baseInstructions, 'Be brief.');
+  assert.equal('model' in thread, false);
+  assert.deepEqual(thread.dynamicTools.map((t) => t.name), ['act']);
+  const [turn] = s.got('turn/start');
+  assert.equal(turn.input[0].url, 'data:image/jpeg;base64,/9g=');
+  assert.equal(turn.effort, 'low');
+  // gg-login ends: so does Codex
+  s.child.kill('SIGKILL');
+  for (let i = 0; i < 40 && alive(servers[0].pid); i++) await sleep(50);
+  assert.ok(!alive(servers[0].pid), 'Codex does not outlive gg-login');
+});
+
+const alive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+test('text and retries are passed on', async () => {
+  const { exit, events } = await ask(await ggLogin('text'), { tool: null });
+  assert.equal(exit.error, null);
+  assert.deepEqual(events.slice(0, 3), [{ type: 'text', text: 'half' }, { type: 'retry' }, { type: 'text', text: 'click 1 2 é' }]);
+});
+
+for (const [mode, error, words] of [
+  ['shell', 'unsafe', /commandExecution/],
+  ['approval', 'unsafe', /requestApproval/],
+  ['mcp-on', 'unsafe', /still on/],
+  ['mcp-unreadable', 'unsafe', /MCP servers/],
+  ['no-lockdown', 'unsafe', /shell_tool/],
+  ['signed-out', 'signed_out', /not signed in/],
+  ['no-model', 'failed', /http 400: No such model.*"m-1"/],
+  ['crash', 'failed', /stopped/],
+])
+  test(`${mode} ends the call`, async () => {
+    const s = await ggLogin(mode);
+    const { exit, events } = await ask(s, { model: 'm-1' });
+    assert.equal(exit.error, error, exit.message);
+    assert.match(exit.message, words);
+    assert.deepEqual(events, []);
+    if (['mcp-on', 'mcp-unreadable', 'no-lockdown', 'signed-out'].includes(mode))
+      assert.deepEqual(s.got('turn/start'), [], 'nothing was sent to a model');
+    if (mode === 'approval') assert.ok(s.log().some((l) => l.got?.result?.decision === 'cancel'));
+    // and it works again once the cause is gone
+    s.set('ok');
+    if (!['shell', 'approval', 'no-model', 'no-lockdown'].includes(mode)) assert.equal((await ask(s)).exit.error, null);
+  });
+
+test('stopping a call interrupts Codex and leaves it usable', async () => {
+  const s = await ggLogin('hang');
+  const stop = new AbortController();
+  const waiting = ask(s, {}, { signal: stop.signal });
+  while (!s.got('turn/start').length) await sleep(20);
+  await sleep(100);
+  stop.abort();
+  assert.equal((await waiting).exit.error, 'stopped');
+  await sleep(200);
+  assert.deepEqual(s.got('turn/interrupt'), [{ threadId: 't1', turnId: 'turn-t1' }]);
+});
+
+test('a Codex others could replace is not used', async () => {
+  const s = await ggLogin('ok');
+  chmodSync(s.bin, 0o777);
+  const { exit } = await ask(s);
+  assert.equal(exit.error, 'unsafe');
+  assert.match(exit.message, /could replace/);
+});
+
+test('sites: approved ones may ask but not open a sign-in, others get nothing', async () => {
+  const s = await ggLogin('ok');
+  const post = (route, origin, body) =>
+    fetch(s.url + route, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+  assert.equal((await post('/ask', SITE, spec)).status, 200);
+  assert.equal((await post('/login', SITE, { cli: 'codex' })).status, 403);
+  for (const route of ['/ask', '/warm', '/login', '/run']) {
+    assert.equal((await post(route, 'https://evil.example', spec)).status, 403, route);
+    assert.equal((await post(route, null, spec)).status, 403, route);
+  }
+  assert.deepEqual(await s.gg.login(), { ok: true, signed_in: 'chatgpt' });
+  for (const bad of [{ cli: 'claude' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { tool: { ...tool, name: 'a b' } }])
+    assert.match((await ask(s, bad)).exit.message, /400/);
+});
+
+test('runs work as before', async () => {
+  const s = await ggLogin('ok');
+  const lines = [];
+  const run = { workspace: 'w1', cli: 'codex', model: 'stub-1', prompt: 'hello', files: { 'a/b.txt': 'aGk=' } };
+  const exit = await s.gg.run(run, { onLine: (l) => lines.push(JSON.parse(l)) });
+  assert.deepEqual(exit, { type: 'exit', exit_code: 0, error: null, version: 'codex-cli 0.0.0-stub' });
+  assert.equal(lines[0].item.text, 'hello');
+  assert.deepEqual(await s.gg.files('w1'), [{ path: 'a/b.txt', size: 2 }]);
+  assert.equal(await (await s.gg.file('w1', 'a/b.txt')).text(), 'hi');
+  assert.equal((await s.gg.run({ ...run, cli: 'claude' })).error, 'cli_missing');
+  const args = s.log().find((l) => l.args?.[0] === 'exec').args;
+  assert.deepEqual(args, ['exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '-c', 'approval_policy="never"', '-m', 'stub-1', '--sandbox', 'workspace-write', '-']); // prettier-ignore
+  assert.deepEqual(s.health.clis.codex.models.map((m) => m.id), ['stub-1']); // prettier-ignore
+});
+});

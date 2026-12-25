@@ -83,13 +83,37 @@ Give a run a `repo` and the CLI works in the whole repository. gg-login download
 
 The repository's own `.claude`, `.codex` and `.mcp.json` are left out, because they could run hooks and programs on the user's computer. Links in the repository are written as plain files.
 
+### Asking a model directly
+
+`run()` starts an agent. When your app only needs an answer, about a screenshot for example, use `ask()`: Codex stays open between calls, so each one costs only the model's own time, and pictures go straight to the model without touching the disk.
+
+```js
+const exit = await gg.ask(
+  {
+    cli: 'codex', // the only one so far
+    model: 'gpt-6.1-terra', // leave it out for the CLI's own default
+    system: 'Answer in one line.',
+    prompt: 'Where is the Save button?',
+    images: [{ type: 'image/jpeg', data: base64 }],
+    effort: 'low',
+  },
+  { onEvent: (e) => e.type === 'text' && show(e.text) },
+);
+```
+
+The events are `text`, `call`, `usage` and `retry` (Codex starts its reply again, so drop the text so far). Give a `tool` (`{ name, description, input, reply }`, where `input` is a JSON Schema) and the model can call it. Each call comes back as `{ type: 'call', arguments }`, and `reply` is what the model is told. `gg.warm()` gets Codex ready before the first call.
+
+Here the model has no shell, files, browser, web search or MCP servers, only your tool. `error` is `unsafe` when Codex can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0.
+
 ### Programs on the same computer
 
 A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It sends an `x-gg-login-client` header that a web page can't send without the browser adding an `Origin`, so it needs no approval.
 
+Such a program can also call `gg.login()`, which opens Codex's own ChatGPT sign-in in the browser and waits for it. `health().clis.codex.signed_in` says how the user is signed in: `chatgpt`, `api_key` or `none`.
+
 ### HTTP API
 
-If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`.
+If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `POST /ask` (the same, with its own events), `POST /warm` and `POST /login` (`{"cli":"codex"}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`.
 
 ## How it keeps users safe
 
@@ -97,8 +121,9 @@ If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as abo
 - Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
 - Each run gets its own folder under the temp directory. Skills are installed there, never in the user's `~/.claude` or `~/.codex`. Folders are deleted after two hours unused.
 - The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. By default both run without the user's own settings, hooks and MCP servers, and without web access.
+- An `ask()` runs in a stricter Codex: no tools but yours, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
 - Only fixed flags, a checked model name and a checked session id go on the command line.
-- At most four runs at once. A run stops when the caller disconnects or after an hour.
+- At most four runs and four `ask()` calls at once. A run stops when the caller disconnects or after an hour.
 
 ## Subscription terms
 

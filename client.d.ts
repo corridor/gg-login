@@ -23,7 +23,9 @@ export type Health = {
   /** the user said no; they can restart gg-login with --allow to change that */
   denied?: boolean;
   /** only once allowed */
-  clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[] }>;
+  clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[]; /** Codex only, when it says: how the user is signed in */ signed_in?: "chatgpt" | "api_key" | "none" }>;
+  /** what this gg-login can do; missing before 0.6.0, which had only "run" */
+  can?: ("run" | "ask")[];
 };
 
 /** Files as base64, by path relative to their folder. */
@@ -70,12 +72,58 @@ export type Exit = {
   message?: string;
 };
 
+export type AskSpec = {
+  /** Only Codex for now. */
+  cli: "codex";
+  /** A model's `id`. Leave it out for the CLI's own default. */
+  model?: string | null;
+  /** The instructions the model works under. */
+  system?: string | null;
+  prompt: string;
+  /** Pictures, as base64, in order. They go to the model directly and are never written to disk. */
+  images?: { type: "image/jpeg" | "image/png" | "image/webp"; data: string }[] | null;
+  /** How long to think: "low", "medium", "high"… Leave it out for the model's default. */
+  effort?: string | null;
+  /** One tool of your own, the only one the model has. Each call to it comes back as a `call` event. */
+  tool?: {
+    name: string;
+    description: string;
+    /** A JSON Schema for its arguments. */
+    input: Record<string, unknown>;
+    /** What the model is told when it calls the tool. */
+    reply?: string | null;
+  } | null;
+};
+
+export type AskEvent =
+  | { type: "text"; text: string }
+  | { type: "call"; arguments: unknown }
+  /** Codex starts its reply again: drop the text so far. */
+  | { type: "retry" }
+  | { type: "usage"; input_tokens?: number; output_tokens?: number };
+
+export type AskExit = {
+  type: "exit";
+  /** null on success; "unsafe" when Codex couldn't be locked down or tried another tool */
+  error: "cli_missing" | "signed_out" | "unsafe" | "timeout" | "stopped" | "failed" | "not_allowed" | "busy" | null;
+  version?: string;
+  message?: string;
+};
+
+export type Done = { ok: boolean; error?: string; message?: string };
+
 export type Client = {
   url: string;
   /** gg-login's status, or null when it isn't running or can't be reached. Asks the user to approve your site. */
   health(signal?: AbortSignal): Promise<Health | null>;
   /** Runs one CLI turn, passing each line of its JSON output to `onLine`. Never throws. Abort to stop the CLI. */
   run(spec: RunSpec, options?: { signal?: AbortSignal; onLine?: (line: string) => void }): Promise<Exit>;
+  /** One model call, with pictures and no agent: Codex stays open between calls. Never throws. */
+  ask(spec: AskSpec, options?: { signal?: AbortSignal; onEvent?: (event: AskEvent) => void }): Promise<AskExit>;
+  /** Gets the CLI ready before the first `ask`. Sends nothing to a model. */
+  warm(cli?: "codex"): Promise<Done>;
+  /** Opens the CLI's own sign-in in the browser and waits for it. Only for programs on the same computer. */
+  login(cli?: "codex"): Promise<Done & { signed_in?: "chatgpt" | "api_key" | "none" | null }>;
   /** The files in a run's folder (without skill copies and dependency folders). */
   files(workspace: string): Promise<{ path: string; size: number }[]>;
   /** One of those files, or null. */
