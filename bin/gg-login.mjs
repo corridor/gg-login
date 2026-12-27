@@ -200,6 +200,9 @@ const LOCAL_CLIENT_HEADER = 'x-gg-login-client';
 let running = 0;
 let asks = 0;
 
+// The Claude Code tools a read-only run has.
+const READING = ['Read', 'Grep', 'Glob', 'Skill'];
+
 function cliArgs(spec) {
   // The prompt always goes in on stdin, so no text from the caller is ever a command-line argument.
   if (spec.cli === 'claude') {
@@ -213,11 +216,11 @@ function cliArgs(spec) {
       '--include-partial-messages',
       '--model',
       spec.model,
-      // file edits only inside the workspace; shell commands run in Claude Code's own sandbox
-      '--permission-mode',
-      'acceptEdits',
-      '--settings',
-      JSON.stringify({ sandbox }),
+      ...(spec.read_only
+        ? // these tools are all it has, and only for what's inside the workspace: nothing can write, no shell
+          ['--tools', READING.join(','), '--allowedTools', 'Skill', '--permission-mode', 'dontAsk']
+        : // file edits only inside the workspace; shell commands run in Claude Code's own sandbox
+          ['--permission-mode', 'acceptEdits', '--settings', JSON.stringify({ sandbox })]),
       // without your own settings, hooks and MCP servers unless the run asks for them
       ...(spec.user_config ? [] : ['--setting-sources', 'project', '--strict-mcp-config']),
       ...(spec.web ? [] : ['--disallowedTools', 'WebFetch,WebSearch']),
@@ -234,9 +237,10 @@ function cliArgs(spec) {
     spec.model,
   ];
   const search = spec.web ? ['--search'] : [];
+  const mode = spec.read_only ? 'read-only' : 'workspace-write';
   return spec.resume
-    ? [...search, 'exec', 'resume', spec.resume, ...common, '-c', 'sandbox_mode="workspace-write"', '-']
-    : [...search, 'exec', ...common, '--sandbox', 'workspace-write', '-'];
+    ? [...search, 'exec', 'resume', spec.resume, ...common, '-c', `sandbox_mode="${mode}"`, '-']
+    : [...search, 'exec', ...common, '--sandbox', mode, '-'];
 }
 
 async function which(name) {
@@ -522,6 +526,35 @@ async function writeTree(base, files) {
   }
 }
 
+/** Makes the caller's changes in a folder a CLI has worked in. A link it left there could lead anywhere on your
+ * computer, so nothing is written or deleted through one. */
+async function applyEdits(base, { files, deleted }) {
+  const lstatOf = (p) => lstat(p).catch(() => null);
+  /** The folder a path is in, or null when it isn't there; `make` puts real folders in the way of anything else. */
+  const parentOf = async (target, make) => {
+    let dir = base;
+    for (const part of path.relative(base, path.dirname(target)).split(path.sep).filter(Boolean)) {
+      dir = path.join(dir, part);
+      if ((await lstatOf(dir))?.isDirectory()) continue;
+      if (!make) return null;
+      await rm(dir, { force: true });
+      await mkdir(dir);
+    }
+    return dir;
+  };
+  for (const rel of deleted ?? []) {
+    const target = inside(base, rel);
+    if ((await parentOf(target, false)) && !(await lstatOf(target))?.isDirectory()) await rm(target, { force: true });
+  }
+  for (const [rel, b64] of Object.entries(files ?? {})) {
+    const target = inside(base, rel);
+    await parentOf(target, true);
+    const there = await lstatOf(target);
+    if (there && !there.isFile()) await rm(target, { recursive: true, force: true });
+    await writeFile(target, Buffer.from(b64, 'base64'));
+  }
+}
+
 const skillsOf = (spec) => [...(spec.skill ? [spec.skill] : []), ...(spec.skills ?? [])];
 
 /** A fresh workspace for a first turn, with its starting files and skills (never in your own config). */
@@ -531,6 +564,7 @@ async function prepare(spec) {
     if (!(await exists(dir))) return null;
     for (const kept of [dir, indexFile(spec.workspace), repoFile(spec.workspace)])
       if (await exists(kept)) await utimes(kept, new Date(), new Date());
+    if (spec.edits) await applyEdits(dir, spec.edits);
     return dir;
   }
   for (const old of [dir, indexFile(spec.workspace), repoFile(spec.workspace)])
@@ -582,6 +616,8 @@ const fileMap = (v) =>
   absent(v) || (typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'));
 const validSkill = (s) => s && typeof s === 'object' && SKILL.test(s.name ?? '') && !absent(s.files) && fileMap(s.files);
 
+const pathList = (v) => absent(v) || (Array.isArray(v) && v.every((p) => typeof p === 'string' && p));
+
 function validRun(s) {
   return (
     s &&
@@ -591,14 +627,17 @@ function validRun(s) {
     MODEL.test(s.model ?? '') &&
     typeof s.prompt === 'string' &&
     s.prompt.length > 0 &&
-    s.prompt.length < 100_000 &&
     (absent(s.resume) || SESSION.test(s.resume)) &&
     (absent(s.skill) || validSkill(s.skill)) &&
     (absent(s.skills) || (Array.isArray(s.skills) && s.skills.every(validSkill))) &&
     fileMap(s.files) &&
     (absent(s.repo) || (REPO_URL.test(s.repo.url ?? '') && COMMIT.test(s.repo.commit ?? ''))) &&
-    (absent(s.deleted) || (Array.isArray(s.deleted) && s.deleted.every((p) => typeof p === 'string' && p))) &&
+    pathList(s.deleted) &&
+    (absent(s.edits) || (typeof s.edits === 'object' && fileMap(s.edits.files) && pathList(s.edits.deleted))) &&
     optionalBool(s.web) &&
+    optionalBool(s.read_only) &&
+    // web tools aren't among the ones a read-only Claude Code has
+    !(s.read_only && s.web) &&
     optionalBool(s.user_config) &&
     optionalBool(s.hide_path) &&
     (absent(s.timeout_s) || (Number.isFinite(s.timeout_s) && s.timeout_s > 0))
@@ -820,7 +859,7 @@ const server = http.createServer(async (req, res) => {
         c
           ? { found: true, version: c.version, models: c.models, ...(c.signedIn ? { signed_in: c.signedIn } : {}) }
           : { found: false };
-      return send(200, { ...base, can: ['run', 'ask'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
+      return send(200, { ...base, can: ['run', 'ask', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
     if (!allowed) return send(403, { error: 'not_allowed' });
     const who = origin ?? 'local';

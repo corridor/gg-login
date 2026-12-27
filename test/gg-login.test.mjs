@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, after, it as test } from 'node:test';
@@ -50,7 +50,7 @@ async function ask(s, more = {}, options = {}) {
 describe('gg-login', { concurrency: 4 }, () => {
 test('a call hands over the tool call once and keeps a locked-down Codex open', async () => {
   const s = await ggLogin('ok');
-  assert.deepEqual(s.health.can, ['run', 'ask']);
+  assert.deepEqual(s.health.can, ['run', 'ask', 'edits', 'read_only']);
   assert.equal(s.health.clis.codex.signed_in, 'chatgpt');
   assert.deepEqual(await s.gg.warm(), { ok: true });
   for (let i = 0; i < 2; i++) {
@@ -154,6 +154,48 @@ test('sites: approved ones may ask but not open a sign-in, others get nothing', 
   assert.deepEqual(await s.gg.login(), { ok: true, signed_in: 'chatgpt' });
   for (const bad of [{ cli: 'claude' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { tool: { ...tool, name: 'a b' } }])
     assert.match((await ask(s, bad)).exit.message, /400/);
+});
+
+test('a follow-up gets the edits made since, in the same folder', async () => {
+  const s = await ggLogin('ok');
+  const run = { workspace: 'w2', cli: 'codex', model: 'stub-1', prompt: 'x'.repeat(150_000) };
+  const go = async (more) => (await s.gg.run({ ...run, ...more }, { onLine: () => {} })).error;
+  const read = async (p) => (await s.gg.file('w2', p))?.text();
+  assert.equal(await go({ files: { 'a.txt': 'MQ==', 'b.txt': 'MQ==', 'd/c.txt': 'MQ==' } }), null);
+  assert.equal(await go({ resume: 's1', edits: { files: { 'a.txt': 'Mg==', 'new/e.txt': 'Mw==' }, deleted: ['b.txt', 'no/such.txt'] } }), null);
+  assert.deepEqual([await read('a.txt'), await read('new/e.txt'), await read('d/c.txt')], ['2', '3', '1']);
+  assert.deepEqual((await s.gg.files('w2')).map((f) => f.path).sort(), ['a.txt', 'd/c.txt', 'new/e.txt']);
+  // `files` are for the first turn only
+  assert.equal(await go({ resume: 's1', files: { 'a.txt': 'OQ==' } }), null);
+  assert.equal(await read('a.txt'), '2');
+
+  // links the CLI left are replaced, never followed
+  const folder = path.join(s.dir, 'gg-login', 'w2');
+  const away = path.join(s.dir, 'away');
+  mkdirSync(away);
+  writeFileSync(path.join(away, 'keep.txt'), 'mine');
+  symlinkSync(away, path.join(folder, 'link'));
+  symlinkSync(path.join(away, 'keep.txt'), path.join(folder, 'one.txt'));
+  assert.equal(await go({ resume: 's1', edits: { deleted: ['link/keep.txt'] } }), null);
+  assert.equal(await go({ resume: 's1', edits: { files: { 'one.txt': 'Mg==', 'link/x.txt': 'Mg==' } } }), null);
+  assert.equal(readFileSync(path.join(away, 'keep.txt'), 'utf8'), 'mine');
+  assert.ok(!existsSync(path.join(away, 'x.txt')));
+  assert.deepEqual([await read('one.txt'), await read('link/x.txt')], ['2', '2']);
+
+  await go({ resume: 's1', edits: { files: { '../../out.txt': 'Mg==' } } });
+  assert.ok(!existsSync(path.join(s.dir, 'out.txt')));
+  assert.equal(await go({ resume: 's1', edits: { deleted: [1] } }), 'failed');
+});
+
+test('a read-only run can change nothing, in a first turn and in a follow-up', async () => {
+  const s = await ggLogin('ok');
+  const run = { workspace: 'w3', cli: 'codex', model: 'stub-1', prompt: 'hello', read_only: true };
+  assert.equal((await s.gg.run(run)).error, null);
+  assert.equal((await s.gg.run({ ...run, resume: 's1' })).error, null);
+  const [first, next] = s.log().filter((l) => l.args?.[0] === 'exec').map((l) => l.args);
+  assert.deepEqual(first.slice(-3), ['--sandbox', 'read-only', '-']);
+  assert.deepEqual(next.slice(-3), ['-c', 'sandbox_mode="read-only"', '-']);
+  assert.equal((await s.gg.run({ ...run, web: true })).error, 'failed');
 });
 
 test('runs work as before', async () => {

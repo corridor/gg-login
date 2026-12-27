@@ -69,8 +69,10 @@ For each CLI it finds, `health()` gives the models that CLI offers this user, as
 | `files`       |          | `{ path: base64 }` to put in the folder before the first turn                      |
 | `repo`        |          | `{ url, commit }`: a public GitHub repository to check out in the folder first, whole, at that commit. Needs git |
 | `deleted`     |          | Paths to delete from the folder before the first turn                              |
+| `edits`       |          | With `resume`: `{ files, deleted }`, what changed in your app since the last turn. The folder gets it first, and the conversation goes on. From 0.7.0, when `health().can` includes `'edits'` |
 | `skills`      |          | `[{ name, files }]`, installed as project skills (`.claude/skills`, `.agents/skills`) |
 | `web`         | `false`  | Allow web search and fetch                                                         |
+| `read_only`   | `false`  | The CLI can read the folder but not change it. Not with `web`. From 0.7.0, when `health().can` includes `'read_only'` |
 | `user_config` | `false`  | Load the user's own CLI settings, hooks and MCP servers                            |
 | `hide_path`   | `true`   | Show the folder's real path as `/workspace`, so the user's name doesn't leak       |
 | `timeout_s`   | `3600`   | Stop after this many seconds (an hour at most)                                     |
@@ -120,7 +122,7 @@ If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as abo
 - It listens only on `127.0.0.1` and answers only requests addressed to it by that name, which blocks DNS rebinding. It opts in to Chrome's Private Network Access.
 - Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
 - Each run gets its own folder under the temp directory. Skills are installed there, never in the user's `~/.claude` or `~/.codex`. Folders are deleted after two hours unused.
-- The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. By default both run without the user's own settings, hooks and MCP servers, and without web access.
+- The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. With `read_only`, Claude Code has only its tools for reading files in that folder and no shell, and Codex runs with `--sandbox read-only`. By default both run without the user's own settings, hooks and MCP servers, and without web access.
 - An `ask()` runs in a stricter Codex: no tools but yours, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
 - Only fixed flags, a checked model name and a checked session id go on the command line.
 - At most four runs and four `ask()` calls at once. A run stops when the caller disconnects or after an hour.

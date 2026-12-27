@@ -25,7 +25,7 @@ export type Health = {
   /** only once allowed */
   clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[]; /** Codex only, when it says: how the user is signed in */ signed_in?: "chatgpt" | "api_key" | "none" }>;
   /** what this gg-login can do; missing before 0.6.0, which had only "run" */
-  can?: ("run" | "ask")[];
+  can?: ("run" | "ask" | "edits" | "read_only")[];
 };
 
 /** Files as base64, by path relative to their folder. */
@@ -47,12 +47,18 @@ export type RunSpec = {
   repo?: { url: string; commit: string } | null;
   /** Paths to delete from the folder before the first turn. */
   deleted?: string[] | null;
+  /** With `resume`: what changed in your app since the last turn, to change in the folder before this one (from
+   * version 0.7.0, when `health().can` includes "edits"). */
+  edits?: { files?: FileMap | null; deleted?: string[] | null } | null;
   /** Agent skills to install in the folder (`.claude/skills/<name>` or `.agents/skills/<name>`). */
   skills?: { name: string; files: FileMap }[] | null;
   /** One skill, same as `skills: [skill]`. */
   skill?: { name: string; files: FileMap } | null;
   /** Allow web search and fetch. Default false. */
   web?: boolean;
+  /** The CLI can read the folder but not change it: Claude Code gets only its reading tools and no shell, Codex its
+   * read-only sandbox. Not with `web`. Default false. From version 0.7.0, when `health().can` includes "read_only". */
+  read_only?: boolean;
   /** Load the user's own CLI settings, hooks and MCP servers. Default false. */
   user_config?: boolean;
   /** Show the folder's real path as /workspace in every line. Default true. */
