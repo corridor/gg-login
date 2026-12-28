@@ -186,7 +186,8 @@ const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
 const SKILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SKILLS_DIR = { claude: ['.claude', 'skills'], codex: ['.agents', 'skills'] };
 // A header a browser can't add without a CORS preflight, which carries an Origin: a request that has it and no
-// Origin comes from a program on this computer, not from a web page.
+// Origin comes from a program on this computer, not from a web page. A browser extension can send both of those, but
+// the browser marks its requests with Sec-Fetch-Site, which `fetch` can't set or leave out.
 const LOCAL_CLIENT_HEADER = 'x-gg-login-client';
 
 let running = 0;
@@ -836,11 +837,13 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('access-control-allow-private-network', 'true');
   if (req.method === 'OPTIONS') return send(204, null);
 
-  const local = !origin && req.headers[LOCAL_CLIENT_HEADER] !== undefined;
+  const local = !origin && req.headers[LOCAL_CLIENT_HEADER] !== undefined && req.headers['sec-fetch-site'] === undefined;
   const allowed = local || (origin !== undefined && isAllowed(origin));
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+  // Chrome leaves Origin off an extension's GETs, so an extension reads with POST to say who it is.
+  const reading = req.method === 'GET' || req.method === 'POST';
   try {
-    if (req.method === 'GET' && url.pathname === '/health') {
+    if (reading && url.pathname === '/health') {
       const base = { ok: true, name: 'gg-login', version: VERSION, allowed };
       if (!allowed) {
         if (origin && normalizeOrigin(origin) === origin) requestApproval(origin);
@@ -890,7 +893,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     const key = url.searchParams.get('workspace') ?? '';
-    if (req.method === 'GET' && (['/files', '/file', '/changes'].includes(url.pathname))) {
+    if (reading && (['/files', '/file', '/changes'].includes(url.pathname))) {
       if (!KEY.test(key)) return send(400, { error: 'invalid workspace' });
       const dir = workspaceDir(key);
       if (!(await exists(dir))) return send(404, { error: 'no such workspace' });

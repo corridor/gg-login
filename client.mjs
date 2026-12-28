@@ -13,10 +13,13 @@ export const startCommand = (origin = globalThis.location?.origin) =>
  */
 export function createClient({ url = DEFAULT_URL, local = false } = {}) {
   const headers = local ? { 'x-gg-login-client': '1' } : {};
+  // Chrome leaves Origin off an extension's GETs, so gg-login couldn't tell which extension is asking.
+  const method = globalThis.location?.protocol === 'chrome-extension:' ? 'POST' : 'GET';
+  const reading = { method, cache: 'no-store', headers };
 
   async function health(signal) {
     try {
-      const res = await fetch(`${url}/health`, { signal, cache: 'no-store', headers });
+      const res = await fetch(`${url}/health`, { ...reading, signal });
       if (!res.ok) return null;
       const body = await res.json();
       return body?.ok && body.name === 'gg-login' ? body : null;
@@ -92,19 +95,19 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
   const login = (cli = 'codex') => command('/login', cli);
 
   async function files(workspace) {
-    const res = await fetch(`${url}/files?workspace=${encodeURIComponent(workspace)}`, { cache: 'no-store', headers });
+    const res = await fetch(`${url}/files?workspace=${encodeURIComponent(workspace)}`, reading);
     if (!res.ok) return [];
     return (await res.json()).files ?? [];
   }
 
   async function file(workspace, path) {
     const q = `workspace=${encodeURIComponent(workspace)}&path=${encodeURIComponent(path)}`;
-    const res = await fetch(`${url}/file?${q}`, { cache: 'no-store', headers });
+    const res = await fetch(`${url}/file?${q}`, reading);
     return res.ok ? res.blob() : null;
   }
 
   async function changes(workspace) {
-    const res = await fetch(`${url}/changes?workspace=${encodeURIComponent(workspace)}`, { cache: 'no-store', headers });
+    const res = await fetch(`${url}/changes?workspace=${encodeURIComponent(workspace)}`, reading);
     return res.ok ? res.json() : null;
   }
 

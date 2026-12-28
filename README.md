@@ -125,7 +125,7 @@ Such a program can also call `gg.login()`, which opens Codex's own ChatGPT sign-
 
 ### HTTP API
 
-If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `POST /ask` (the same, with its own events), `POST /warm` and `POST /login` (`{"cli":"codex"}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`.
+If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `POST /ask` (the same, with its own events), `POST /warm` and `POST /login` (`{"cli":"codex"}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`. From a browser extension, send the `GET` ones as `POST`, as the client does: Chrome leaves `Origin` off an extension's `GET`s, so gg-login couldn't tell which extension is asking.
 
 ## How it keeps users safe
 
