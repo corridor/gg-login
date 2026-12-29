@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 (not released yet)
+
+- The connect panel is now a **Continue with Claude** button, and one for ChatGPT. It has the services' own logos. A click copies the start command and says what to do with it; while gg-login is running, one click connects. From an extension's popup the steps open in a tab, because Chrome closes a popup when the user goes to the terminal.
+- The panel asks gg-login nothing until the user clicks, and has a way to disconnect.
+- Its colors follow the page it is on, not only the computer's dark mode.
+- `connectPanel()` takes `clis`, to offer only one of them.
+
 ## 0.8.0 (2026-12-29)
 
 ### Added

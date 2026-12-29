@@ -10,10 +10,10 @@ export type Panel = {
   stop(): void;
 };
 
-/** Shows the panel in `element`: the command to run, then a choice of CLI and model once connected. */
+/** Shows a "Continue with Claude" button in `element`, then the steps to connect, then a choice of model. */
 export declare function connectPanel(
   element: HTMLElement,
-  options?: { client?: Client; onChange?: (state: { connected: boolean; choice: Choice | null }) => void },
+  options?: { client?: Client; /** which ones to offer, both by default */ clis?: Cli[]; onChange?: (state: { connected: boolean; choice: Choice | null }) => void },
 ): Panel;
 
 /** What the user picked in the panel. In an extension it needs the "storage" permission. */

@@ -31,6 +31,8 @@
   pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
   .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
   .code button:hover { color: var(--text); }
+  figure { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  img { display: block; width: 100%; height: auto; }
   .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
 </style>
 </head>
@@ -55,14 +57,25 @@
 <h3>1. Install the package</h3>
 <pre><code>npm install gg-login</code></pre>
 
-<h3>2. Add the connect panel</h3>
-<p>The panel shows the user the command to run. Once they're connected, it lets them pick an AI and a model.</p>
+<h3 id="panel">2. Add the connect panel</h3>
+<p>The panel shows a button for Claude and one for ChatGPT, which runs Codex. The first time, a click copies the command the user has to run and says what to do with it. While gg-login is running, one click connects them. After that, they can pick a model.</p>
+<figure><picture>
+  <source srcset="panel-dark.png" media="(prefers-color-scheme: dark)">
+  <img src="panel-light.png" width="760" height="382" alt="The panel's first screen, with the buttons Continue with Claude and Continue with ChatGPT, and the next one, which says the command is copied and asks the user to paste it in Terminal.">
+</picture></figure>
+<p>This design comes with version 0.9.0, which isn't on npm yet. Until then you get the panel from 0.8.0, and the code below works with both.</p>
 <pre><code>&lt;div id="gg-login"&gt;&lt;/div&gt;
 &lt;button id="ask"&gt;Ask&lt;/button&gt;
 &lt;p id="answer"&gt;&lt;/p&gt;</code></pre>
 <pre><code>import { connectPanel } from 'gg-login/panel';
 
 const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
+<p>It follows your page's light or dark <code>color-scheme</code>. To match your own design, set its colors and font in your CSS. From 0.9.0 you can also offer only one AI, with <code>connectPanel(element, { clis: ['claude'] })</code>.</p>
+<pre><code>#gg-login {
+  --gg-accent: #4f46e5;    /* the main button */
+  --gg-on-accent: #fff;    /* the text on it */
+  --gg-font: Inter, sans-serif;
+}</code></pre>
 
 <p>Your page needs an <code>https</code> address, or <code>localhost</code> while you build it.</p>
 
@@ -116,13 +129,18 @@ document.querySelector('#ask').onclick = async () =&gt; {
 <p class="file">popup.html</p>
 <pre><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
-&lt;style&gt;body { width: 340px; margin: 16px; }&lt;/style&gt;
+&lt;style&gt;
+  :root { color-scheme: light dark; }
+  body { width: 340px; margin: 0 auto; padding: 24px; box-sizing: border-box; }
+&lt;/style&gt;
 &lt;div id="gg-login"&gt;&lt;/div&gt;
 &lt;script type="module" src="popup.js"&gt;&lt;/script&gt;</code></pre>
 <p class="file">popup.js</p>
 <pre><code>import { connectPanel } from './node_modules/gg-login/panel.mjs';
 
 connectPanel(document.querySelector('#gg-login'));</code></pre>
+
+<p>From 0.9.0, the panel moves to a tab after the click, because Chrome closes a popup when the user goes to the terminal.</p>
 
 <h3>4. Connect your background script</h3>
 <p class="file">background.js</p>
@@ -165,7 +183,7 @@ console.log(result.error ? result.message : text);</code></pre>
 <h2 id="users">What your users do</h2>
 <ul>
   <li>Install <a href="https://nodejs.org">Node.js</a> 18 or later, and <a href="https://code.claude.com/docs">Claude Code</a> or <a href="https://developers.openai.com/codex/cli">Codex</a>, and sign in to it.</li>
-  <li>Paste the command from your panel into a terminal, and keep the terminal open. The command looks like this:</li>
+  <li>Click <strong>Continue with Claude</strong> or <strong>Continue with ChatGPT</strong> in your panel, which copies a command. Paste it into a terminal, and keep the terminal open. The command looks like this:</li>
 </ul>
 <pre><code>npx -y gg-login@latest --allow https://your-app.example.com#3f9a0c51d27be8466b1f0e9dc2a87754</code></pre>
 <ul>

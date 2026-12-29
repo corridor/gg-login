@@ -59,7 +59,7 @@ Check `health()` every couple of seconds until it says `allowed`. Each call from
 
 ### A ready-made panel
 
-`connectPanel()` shows your users the command to run, waits for gg-login, and then lets them pick a CLI and a model. It works in a web page and in an extension. From version 0.8.0.
+`connectPanel()` shows your users a **Continue with Claude** button, and one for ChatGPT, which runs Codex. The first time, a click copies the start command and shows them what to do with it. While gg-login is running, one click is enough. It works in a web page and in an extension. From version 0.8.0; the buttons are from 0.9.0. To offer only one, pass `clis: ['claude']`.
 
 ```js
 import { connectPanel } from 'gg-login/panel';
@@ -71,7 +71,7 @@ const panel = connectPanel(document.querySelector('#gg-login'), {
 await panel.client.ask({ ...panel.choice, prompt: 'Hello' }, { onEvent });
 ```
 
-Set `--gg-text`, `--gg-muted`, `--gg-border`, `--gg-control`, `--gg-code` and `--gg-accent` on the element to change its colors. Call `panel.stop()` when you remove it.
+Set `--gg-text`, `--gg-muted`, `--gg-border`, `--gg-control`, `--gg-hover`, `--gg-accent` and `--gg-on-accent` on the element to change its colors, and `--gg-font` for its font. Call `panel.stop()` when you remove it.
 
 ### Models
 
