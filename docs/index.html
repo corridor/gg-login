@@ -41,6 +41,7 @@
   <a href="#top">gg-login</a>
   <a href="#web-app">Web app</a>
   <a href="#extension">Chrome extension</a>
+  <a href="#options">Options</a>
   <a href="#users">Your users</a>
   <a href="https://github.com/corridor/gg-login/blob/main/CHANGELOG.md">Changelog</a>
   <a href="https://github.com/corridor/gg-login">GitHub</a>
@@ -92,7 +93,7 @@ document.querySelector('#ask').onclick = async () =&gt; {
     answer.textContent = error.message;
   }
 };</code></pre>
-<p>To let the AI search the web, ask with <code>{ prompt: '…', web: true }</code>. When it should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
+<p>You can also let the AI search the web, send it pictures, and more: see <a href="#options">Options</a>. When it should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
 
 <h2 id="extension">Use it in a Chrome extension</h2>
 <p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
@@ -118,6 +119,7 @@ document.querySelector('#ask').onclick = async () =&gt; {
   ]
 }</code></pre>
 <p>The popup here is our ready-made page to connect and pick a model. If you have a popup of your own, keep it. You can put the <a href="#panel">connect panel</a> in it.</p>
+<p>If you use a bundler, import from <code>gg-login/panel</code> and <code>gg-login/extension</code>, and make sure your popup has the connect panel. If the bundler leaves out our page, your popup opens in its place.</p>
 
 <h3>3. Connect your background script</h3>
 <p class="file">background.js</p>
@@ -135,22 +137,40 @@ serveContentScripts();</code></pre>
 
 const answer = await ask('Write a haiku about the sea.');</code></pre>
 
-<h3>5. Add more, if you need it</h3>
-<pre><code>try {
-  await ggLogin.ask(
-    { prompt: 'Who runs this company? ' + location.hostname, web: true },
-    { onText: (text) =&gt; (box.textContent = text) }, // all of it so far
-  );
-} catch (error) {
-  box.textContent = error.message;
-}</code></pre>
-<p><code>web: true</code> lets the AI search the web. It's off by default, because text in your prompt can end up in a search.</p>
-
-<h3>6. Try it</h3>
+<h3>5. Try it</h3>
 <ul>
   <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
   <li>Reload the page you want to use it on, and ask something.</li>
 </ul>
+
+<h2 id="options">Options when asking</h2>
+<p>These are the same for <code>panel.ask()</code>, <code>ggLogin.ask()</code> and <code>ask()</code>, with Claude and with ChatGPT.</p>
+<pre><code>const stop = new AbortController(); // stop.abort() ends the answer
+
+try {
+  const answer = await ggLogin.ask(
+    {
+      prompt: 'Who runs this company? ' + location.hostname,
+      system: 'Answer in one sentence.',
+      web: true,
+    },
+    {
+      onText: (text) =&gt; (box.textContent = text), // the answer so far
+      signal: stop.signal,
+    },
+  );
+} catch (error) {
+  box.textContent = error.message;
+}</code></pre>
+<ul>
+  <li><code>system</code>: how the AI should answer.</li>
+  <li><code>web: true</code>: let it search the web. It's off by default, because text in your prompt can end up in a search.</li>
+  <li><code>images: [{ type: 'image/png', data: base64 }]</code>: pictures to look at.</li>
+  <li><code>timeout_s</code>: when to give up. The default is 90 seconds, or 300 with <code>web</code>.</li>
+  <li><code>onText</code>: shows the answer while it's being written.</li>
+  <li><code>signal</code>: lets the user stop it.</li>
+</ul>
+<p>Each question starts fresh, so put what the AI needs to know in the prompt. When something fails, <code>error.message</code> is for the user, and <code>error.code</code> is for your code, such as <code>not_connected</code>, <code>stopped</code> or <code>timeout</code>. The <a href="https://github.com/corridor/gg-login#asking-a-model-directly">README</a> has the rest.</p>
 
 <h2 id="users">What your users do</h2>
 <ul>
@@ -167,6 +187,7 @@ const answer = await ask('Write a haiku about the sea.');</code></pre>
 <ul>
   <li>Only the sites and extensions they allow can use gg-login.</li>
   <li>If gg-login asks in the terminal, they should say yes only when the panel shows the same code.</li>
+  <li>They can disconnect, or switch between Claude and ChatGPT, in the panel.</li>
   <li>Usage counts toward their own Claude or ChatGPT plan.</li>
   <li>Claude Code tells the model the email address of their Claude account, so an app they allow could find it out.</li>
   <li>To see what they've allowed for good, they can run <code>npx gg-login --list</code>. To remove one, <code>npx gg-login --revoke</code> and its address.</li>
