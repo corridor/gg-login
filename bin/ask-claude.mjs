@@ -2,11 +2,11 @@
 //
 // An open Claude Code is one conversation, so each question gets a process of its own. One is started ahead and waits,
 // so a question doesn't pay for the start-up. It has no tools, MCP servers, hooks, skills or settings of yours, saves
-// nothing, and works in an empty folder. The caller may name one tool, which gg-login answers itself.
+// nothing, and works in an empty folder. The caller may allow web search, and name one tool, which gg-login answers itself.
 import { realpathSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
-import { CALL_LIMIT_MS, live, problem, start, trusted, untrusted } from './ask.mjs';
+import { limitOf, live, problem, start, trusted, untrusted } from './ask.mjs';
 
 // How long a Claude Code waits for a question before it is stopped.
 const IDLE_MS = 5 * 60_000;
@@ -16,9 +16,19 @@ const SERVER = 'app';
 const ENV = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN'];
 const ARGS = [
   '-p', '--input-format=stream-json', '--output-format=stream-json', '--verbose', '--include-partial-messages',
-  '--tools=', '--strict-mcp-config', '--setting-sources=', '--disable-slash-commands', '--no-session-persistence',
-  '--permission-mode=dontAsk', `--allowedTools=mcp__${SERVER}`, '--settings={"disableAllHooks":true}',
+  '--strict-mcp-config', '--setting-sources=', '--disable-slash-commands', '--no-session-persistence',
+  '--permission-mode=dontAsk', '--settings={"disableAllHooks":true}',
 ]; // prettier-ignore
+
+// What a question that may use the web gets.
+const WEB = ['WebSearch', 'WebFetch'];
+
+const argsFor = ({ effort, web }) => [
+  ...ARGS,
+  `--tools=${web ? WEB.join(',') : ''}`,
+  `--allowedTools=${[`mcp__${SERVER}`, ...(web ? WEB : [])].join(',')}`,
+  ...(effort ? [`--effort=${effort}`] : []),
+];
 
 let workdir = '';
 /** Set once by gg-login: the empty folder Claude Code works in. */
@@ -28,15 +38,16 @@ export function setUp(options) {
 
 let spare = null; // the Claude Code that waits for a question
 
-const keyOf = (bin, effort) => {
+/** Two questions with the same key can use the same waiting Claude Code. */
+const keyOf = (bin, spec) => {
   const real = realpathSync(bin);
-  return JSON.stringify([real, statSync(real).mtimeMs, effort ?? null]);
+  return JSON.stringify([real, statSync(real).mtimeMs, argsFor(spec)]);
 };
 
-async function launch(bin, effort) {
+async function launch(bin, spec) {
   await mkdir(workdir, { recursive: true, mode: 0o700 });
-  const child = start(bin, [...ARGS, ...(effort ? [`--effort=${effort}`] : [])], workdir, ENV);
-  const claude = { child, key: keyOf(bin, effort), closed: false, errors: '', heard: () => {}, ended: () => {} };
+  const child = start(bin, argsFor(spec), workdir, ENV);
+  const claude = { child, key: keyOf(bin, spec), closed: false, errors: '', heard: () => {}, ended: () => {} };
   live.add(child);
   const gone = () => {
     live.delete(child);
@@ -58,9 +69,9 @@ async function launch(bin, effort) {
 }
 
 /** Has a Claude Code waiting for the next question, for a while. */
-async function keepOne(bin, effort) {
-  if (!spare || spare.closed || spare.key !== keyOf(bin, effort)) {
-    const next = await launch(bin, effort);
+async function keepOne(bin, spec) {
+  if (!spare || spare.closed || spare.key !== keyOf(bin, spec)) {
+    const next = await launch(bin, spec);
     spare?.child.kill('SIGKILL');
     spare = next;
   }
@@ -74,8 +85,8 @@ async function keepOne(bin, effort) {
 }
 
 /** The one that waits, if it fits this question; otherwise a new one. */
-async function take(bin, effort) {
-  if (!spare || spare.closed || spare.key !== keyOf(bin, effort)) return launch(bin, effort);
+async function take(bin, spec) {
+  if (!spare || spare.closed || spare.key !== keyOf(bin, spec)) return launch(bin, spec);
   const claude = spare;
   spare = null;
   clearTimeout(claude.timer);
@@ -85,7 +96,7 @@ async function take(bin, effort) {
 /** Gets Claude Code ready before the first question. Sends nothing to a model. */
 export async function warm(bin) {
   if (!trusted(bin)) throw untrusted(bin);
-  await keepOne(bin);
+  await keepOne(bin, {});
 }
 
 const SIGNED_OUT = /not logged in|\/login|authentication_error|invalid (api key|bearer token)/i;
@@ -97,10 +108,10 @@ const failed = (words) =>
 /** Answers one question. `emit` gets each event; aborting `signal` stops Claude Code too. */
 export async function ask(bin, spec, { emit, signal }) {
   if (!trusted(bin)) throw untrusted(bin);
-  const claude = await take(bin, spec.effort);
+  const claude = await take(bin, spec);
   const send = (msg) => claude.child.stdin.write(JSON.stringify(msg) + '\n');
   const request = (request_id, request) => send({ type: 'control_request', request_id, request });
-  const tools = spec.tool ? [`mcp__${SERVER}__${spec.tool.name}`] : [];
+  const tools = [...(spec.web ? WEB : []), ...(spec.tool ? [`mcp__${SERVER}__${spec.tool.name}`] : [])];
 
   /** What gg-login says as the server of the caller's tool. */
   const serve = ({ method, params }) => {
@@ -116,6 +127,7 @@ export async function ask(bin, spec, { emit, signal }) {
   };
 
   let partial = false; // text of a reply that isn't whole yet
+  let said = false; // an earlier reply of this answer had text, as before a search
   /** Takes in one message; true once the answer is complete. */
   const handle = (msg) => {
     switch (msg.type) {
@@ -142,10 +154,12 @@ export async function ask(bin, spec, { emit, signal }) {
           // it starts this reply again: the text so far belongs to the attempt that failed
           if (partial) emit({ type: 'retry' });
           partial = false;
-        } else if (type === 'message_stop') partial = false;
-        else if (delta?.type === 'text_delta' && delta.text) {
+        } else if (type === 'message_stop') {
+          said ||= partial;
+          partial = false;
+        } else if (delta?.type === 'text_delta' && delta.text) {
+          emit({ type: 'text', text: said && !partial ? `\n\n${delta.text}` : delta.text });
           partial = true;
-          emit({ type: 'text', text: delta.text });
         }
         break;
       }
@@ -171,7 +185,7 @@ export async function ask(bin, spec, { emit, signal }) {
       stop = () => reject(problem('stopped', 'Stopped.'));
       if (signal.aborted) return stop();
       signal.addEventListener('abort', stop);
-      timer = setTimeout(() => reject(problem('timeout', `Claude Code took longer than ${CALL_LIMIT_MS / 1000} s.`)), CALL_LIMIT_MS);
+      timer = setTimeout(() => reject(problem('timeout', `Claude Code took longer than ${limitOf(spec)} s.`)), limitOf(spec) * 1000);
       claude.ended = () => reject(failed(`Claude Code stopped${claude.errors.trim() ? `: ${claude.errors.trim()}` : '.'}`));
       if (claude.closed) return claude.ended();
       claude.heard = (msg) => {
@@ -190,7 +204,7 @@ export async function ask(bin, spec, { emit, signal }) {
       content.push({ type: 'text', text: spec.prompt });
       send({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' });
       // the next question's
-      keepOne(bin, spec.effort).catch(() => {});
+      keepOne(bin, spec).catch(() => {});
     });
   } finally {
     clearTimeout(timer);

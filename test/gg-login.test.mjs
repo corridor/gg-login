@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, after, it as test } from 'node:test';
@@ -11,7 +12,15 @@ const SITE = 'https://app.example.com';
 const started = [];
 after(() => started.forEach((s) => (s.child.kill(), rmSync(s.dir, { recursive: true, force: true }))));
 
-let port = 5300 + (process.pid % 500);
+/** A port nothing else uses. */
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+
 /** A gg-login of its own, over a Codex that behaves as `mode` says. */
 async function ggLogin(mode, { claude = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'gg-test-'));
@@ -29,7 +38,7 @@ async function ggLogin(mode, { claude = false } = {}) {
   }
   const set = (m) => writeFileSync(path.join(bin, 'mode'), m);
   set(mode);
-  const p = ++port;
+  const p = await freePort();
   const child = spawn(process.execPath, [new URL('../bin/gg-login.mjs', import.meta.url).pathname, '--port', p, '--allow', SITE], {
     env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, GG_LOGIN_HOME: path.join(dir, 'home'), TMPDIR: dir, OPENAI_API_KEY: 'sk-secret' },
     stdio: 'ignore',
@@ -57,7 +66,7 @@ async function ask(s, more = {}, options = {}) {
 describe('gg-login', { concurrency: 4 }, () => {
 test('a call hands over the tool call once and keeps a locked-down Codex open', async () => {
   const s = await ggLogin('ok');
-  assert.deepEqual(s.health.can, ['run', 'ask', 'ask_claude', 'edits', 'read_only']);
+  assert.deepEqual(s.health.can, ['run', 'ask', 'ask_claude', 'ask_web', 'edits', 'read_only']);
   assert.equal(s.health.clis.codex.signed_in, 'chatgpt');
   assert.deepEqual(await s.gg.warm(), { ok: true });
   for (let i = 0; i < 2; i++) {
@@ -132,6 +141,8 @@ test('Claude Code answers too, each call in a process of its own that was starte
   const s = await ggLogin('ok', { claude: true });
   assert.ok(s.health.can.includes('ask_claude'));
   assert.deepEqual(await s.gg.warm('claude'), { ok: true });
+  // up before the next one starts, so the log is in order
+  while (!s.log().some((l) => l.args?.includes('--input-format=stream-json'))) await sleep(20);
   for (const prompt of ['one', 'two']) {
     const { exit, events } = await ask(s, { cli: 'claude', model: 'haiku', prompt, effort: null });
     assert.equal(exit.error, null, exit.message);
@@ -159,6 +170,30 @@ for (const [mode, error] of [['extra-tool', 'unsafe'], ['signed-out', 'signed_ou
     assert.equal(exit.error, error, exit.message);
     assert.deepEqual(events, []);
   });
+
+test('the web is off unless a call asks for it', async () => {
+  const s = await ggLogin('search', { claude: true });
+  assert.equal((await ask(s)).exit.error, 'unsafe');
+  assert.equal((await ask(s, { web: true })).exit.error, null);
+  assert.deepEqual(s.got('thread/start').map((t) => t.config.web_search), ['disabled', 'live']);
+  await s.gg.warm('claude'); // without the web, so not for the first of these
+  for (const web of [true, false]) assert.equal((await ask(s, { cli: 'claude', web })).exit.error, null);
+  const users = s.log().filter((l) => l.claude?.type === 'user').map((l) => l.pid);
+  const toolsOf = (pid) => s.log().find((l) => l.args && l.pid === pid).args.filter((a) => /^--(allowedT|t)ools=/.test(a));
+  assert.deepEqual(users.map(toolsOf), [
+    ['--tools=WebSearch,WebFetch', '--allowedTools=mcp__app,WebSearch,WebFetch'],
+    ['--tools=', '--allowedTools=mcp__app'],
+  ]);
+});
+
+test('a call ends at its own time limit', async () => {
+  const s = await ggLogin('hang', { claude: true });
+  const exits = await Promise.all(['claude', 'codex'].map((cli) => ask(s, { cli, timeout_s: 1.5 })));
+  for (const { exit } of exits) {
+    assert.equal(exit.error, 'timeout');
+    assert.match(exit.message, /longer than 1.5 s/);
+  }
+});
 
 test('stopping a call interrupts Codex and leaves it usable', async () => {
   const s = await ggLogin('hang');
@@ -191,7 +226,7 @@ test('sites: approved ones may ask but not open a sign-in, others get nothing', 
     assert.equal((await post(route, null, spec)).status, 403, route);
   }
   assert.deepEqual(await s.gg.login(), { ok: true, signed_in: 'chatgpt' });
-  for (const bad of [{ cli: 'other' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { tool: { ...tool, name: 'a b' } }])
+  for (const bad of [{ cli: 'other' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { web: 'yes' }, { timeout_s: 0 }, { timeout_s: 4000 }, { tool: { ...tool, name: 'a b' } }])
     assert.match((await ask(s, bad)).exit.message, /400/);
 });
 

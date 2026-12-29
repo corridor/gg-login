@@ -25,7 +25,7 @@ export type Health = {
   /** only once allowed */
   clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[]; /** Codex only, when it says: how the user is signed in */ signed_in?: "chatgpt" | "api_key" | "none" }>;
   /** what this gg-login can do; missing before 0.6.0, which had only "run" */
-  can?: ("run" | "ask" | "ask_claude" | "edits" | "read_only")[];
+  can?: ("run" | "ask" | "ask_claude" | "ask_web" | "edits" | "read_only")[];
 };
 
 /** Files as base64, by path relative to their folder. */
@@ -90,7 +90,12 @@ export type AskSpec = {
   images?: { type: "image/jpeg" | "image/png" | "image/webp"; data: string }[] | null;
   /** How long to think: "low", "medium", "high"… Leave it out for the model's default. */
   effort?: string | null;
-  /** One tool of your own, the only one the model has. Each call to it comes back as a `call` event. */
+  /** Let the model search the web and read pages. Text from the prompt can end up in a search. Default false. From
+   * version 0.8.0, when `health().can` includes "ask_web". */
+  web?: boolean | null;
+  /** Stop after this many seconds (at most 3600). Default 90, or 300 with `web`. From version 0.8.0. */
+  timeout_s?: number | null;
+  /** One tool of your own, besides the web the only one the model has. Each call to it comes back as a `call` event. */
   tool?: {
     name: string;
     description: string;

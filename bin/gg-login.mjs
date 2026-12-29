@@ -858,7 +858,7 @@ const server = http.createServer(async (req, res) => {
         c
           ? { found: true, version: c.version, models: c.models, ...(c.signedIn ? { signed_in: c.signedIn } : {}) }
           : { found: false };
-      return send(200, { ...base, can: ['run', 'ask', 'ask_claude', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
+      return send(200, { ...base, can: ['run', 'ask', 'ask_claude', 'ask_web', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
     if (!allowed) return send(403, { error: 'not_allowed' });
     const who = origin ?? 'local';

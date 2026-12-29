@@ -31,7 +31,6 @@
   pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
   .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
   .code button:hover { color: var(--text); }
-  .notice { padding: 12px 16px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; }
   .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
 </style>
 </head>
@@ -49,7 +48,6 @@
 <h1>gg-login</h1>
 <p>gg-login lets your web app or Chrome extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
 <p>The user runs one command in a terminal. Your page or extension then talks to gg-login on their computer, and gg-login runs Claude Code or Codex.</p>
-<p class="notice" id="unreleased"><strong>Coming in version 0.8.0.</strong> The connect panel and the Chrome extension support described here aren't on npm yet, so these steps won't work until 0.8.0 is released. The <a href="https://github.com/corridor/gg-login/blob/main/CHANGELOG.md">changelog</a> shows what's out now.</p>
 <p>Pick what you're building: a <a href="#web-app">web app</a> or a <a href="#extension">Chrome extension</a>.</p>
 
 <h2 id="web-app">Use it in a web app</h2>
@@ -85,7 +83,7 @@ document.querySelector('#ask').onclick = async () =&gt; {
 
   if (result.error) answer.textContent = result.message ?? result.error;
 };</code></pre>
-<p>For longer jobs where the AI works on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
+<p>Add <code>web: true</code> next to the prompt to let the AI search the web. When the AI should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
 
 <h2 id="extension">Use it in a Chrome extension</h2>
 <p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
@@ -148,7 +146,14 @@ const result = await ggLogin.ask(
 console.log(result.error ? result.message : text);</code></pre>
 <p>Put this inside an <code>async</code> function, such as a button's click handler. To ask from the background script instead, import <code>ask</code> from the same file as <code>serveContentScripts</code>.</p>
 
-<h3>6. Try it</h3>
+<h3>6. Let it search the web, if you need that</h3>
+<p>Add <code>web: true</code>. It's off by default, because text in your prompt can end up in a web search. This works in a web app too.</p>
+<pre><code>const result = await ggLogin.ask(
+  { prompt: 'Who runs this company? ' + location.hostname, web: true },
+  { onEvent },
+);</code></pre>
+
+<h3>7. Try it</h3>
 <ul>
   <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
   <li>Click your extension's icon and follow the panel.</li>

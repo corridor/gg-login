@@ -2,7 +2,7 @@
 // and what both CLIs share; Claude Code's is in ask-claude.mjs.
 //
 // Codex stays open between calls as `codex app-server` (JSON-RPC over stdio), so a call pays no start-up, and it is
-// locked down harder than a run: no shell, apps, plugins, browser, sub-agents, web search or MCP servers (the running
+// locked down harder than a run: no shell, apps, plugins, browser, sub-agents, MCP servers or (unless the call asks) web search (the running
 // server has to confirm that), a read-only sandbox, approvals never granted, nothing saved, an empty working folder.
 // The caller may name one tool of its own; the model's calls to it are handed back. Any other tool ends the call.
 import { spawn } from 'node:child_process';
@@ -13,7 +13,8 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 const windows = process.platform === 'win32';
-export const CALL_LIMIT_MS = 90_000;
+/** How long a call may take, in seconds: what it asks for, or else longer when it searches the web. */
+export const limitOf = (spec) => spec.timeout_s ?? (spec.web ? 300 : 90);
 const COMMAND_LIMIT_MS = 15_000;
 const MAX_LINE = 32 * 1024 * 1024;
 const MCP_NAME = /^[A-Za-z0-9_-]+$/;
@@ -388,6 +389,8 @@ export function validAsk(s, MODEL) {
     s.prompt.length > 0 &&
     (absent(s.system) || text(s.system, 400_000)) &&
     (absent(s.effort) || EFFORT.test(s.effort)) &&
+    (absent(s.web) || typeof s.web === 'boolean') &&
+    (absent(s.timeout_s) || (Number.isFinite(s.timeout_s) && s.timeout_s > 0 && s.timeout_s <= 3600)) &&
     (absent(s.images) ||
       (Array.isArray(s.images) &&
         s.images.length <= 16 &&
@@ -412,7 +415,7 @@ export async function ask(bin, spec, { emit, signal }) {
     dynamicTools: spec.tool
       ? [{ type: 'function', name: spec.tool.name, description: spec.tool.description, inputSchema: spec.tool.input }]
       : [],
-    config: { web_search: 'disabled' },
+    config: { web_search: spec.web ? 'live' : 'disabled' },
     serviceName: 'gg-login',
     cwd: workdir,
     ...(spec.model ? { model: spec.model } : {}),
@@ -466,7 +469,7 @@ export async function ask(bin, spec, { emit, signal }) {
     switch (method) {
       case 'item/started': {
         const kind = p.item?.type ?? 'nameless';
-        if (!ALLOWED_ITEMS.includes(kind) || (kind === 'dynamicToolCall' && p.item.tool !== spec.tool?.name))
+        if (!(ALLOWED_ITEMS.includes(kind) || (spec.web && kind === 'webSearch')) || (kind === 'dynamicToolCall' && p.item.tool !== spec.tool?.name))
           throw problem('unsafe', `Codex started a ${kind} step, which isn't allowed; the call was stopped.`);
         break;
       }
@@ -494,7 +497,7 @@ export async function ask(bin, spec, { emit, signal }) {
   server.threads.set(threadId, call);
   signal.addEventListener('abort', stop);
   try {
-    timer = setTimeout(() => call.fail(problem('timeout', `Codex took longer than ${CALL_LIMIT_MS / 1000} s.`)), CALL_LIMIT_MS);
+    timer = setTimeout(() => call.fail(problem('timeout', `Codex took longer than ${limitOf(spec)} s.`)), limitOf(spec) * 1000);
     const input = (spec.images ?? []).map((i) => ({ type: 'image', url: `data:${i.type};base64,${i.data}` }));
     input.push({ type: 'text', text: spec.prompt, text_elements: [] });
     const turn = server.request('turn/start', { threadId, input, ...(spec.effort ? { effort: spec.effort } : {}) }, 60);

@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.8.0 (not released yet)
+## 0.8.0 (2026-12-29)
 
 ### Added
 
 - Chrome and Edge extensions can use gg-login. You approve one extension by its id, `chrome-extension://<id>`, never extensions in general ([#5](https://github.com/corridor/gg-login/pull/5)).
 - `ask()` works with Claude Code too, and so does `warm('claude')`. Each question gets a Claude Code of its own, and the next one is started ahead. `health().can` lists `ask_claude`.
+- `ask()` can search the web with `web: true`, in Claude Code and Codex. It's off by default. `health().can` lists `ask_web`.
+- `ask()` takes `timeout_s`, up to an hour. The default stays 90 seconds, or 300 with `web`.
 - `gg-login/panel`: a ready-made panel that shows the user the command to run, then lets them pick a CLI and a model. It works in web pages and extensions.
 - `gg-login/extension`: `ask()` with what the user picked, and `serveContentScripts()`, which lets an extension's content scripts ask through its background with `ggLogin.ask()`.
 - An example extension in `examples/chrome-extension`, and [step-by-step instructions](https://corridor.github.io/gg-login/).

@@ -23,8 +23,9 @@ else
         put({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [{ value: 'haiku', displayName: 'Haiku' }] } } });
       else if (m.type === 'user') {
         if (mode === 'crash') process.exit(3);
+        if (mode === 'hang') return;
         if (mode === 'signed-out') return put({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' });
-        put({ type: 'system', subtype: 'init', tools: ['mcp__app__act', ...(mode === 'extra-tool' ? ['Bash'] : [])], mcp_servers: [{ name: 'app' }] });
+        put({ type: 'system', subtype: 'init', tools: ['mcp__app__act', ...args.find((a) => a.startsWith('--tools=')).slice(8).split(',').filter(Boolean), ...(mode === 'extra-tool' ? ['Bash'] : [])], mcp_servers: [{ name: 'app' }] });
         event({ type: 'message_start' });
         text('half');
         event({ type: 'message_start' });

@@ -116,6 +116,8 @@ const exit = await gg.ask(
     prompt: 'Where is the Save button?',
     images: [{ type: 'image/jpeg', data: base64 }],
     effort: 'low',
+    web: false, // true lets it search the web
+    timeout_s: 90, // the default, or 300 with web
   },
   { onEvent: (e) => e.type === 'text' && show(e.text) },
 );
@@ -125,7 +127,7 @@ The events are `text`, `call`, `usage` and `retry` (the CLI starts its reply aga
 
 Codex stays open for all calls. An open Claude Code is a single conversation, so each call gets its own, and the next one is started ahead. One that gets no call for five minutes is stopped.
 
-Here the model has no shell, files, browser, web search or MCP servers, only your tool. `error` is `unsafe` when the CLI can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0, and `'ask_claude'` from 0.8.0.
+Here the model has no shell, files, browser or MCP servers, only your tool and, with `web: true`, web search and fetch. Leave `web` off unless you need it: a prompt with text from a page you don't trust could make the model put other parts of the prompt in a search. When an app needs the model to work on files or run commands, use `run()`. `error` is `unsafe` when the CLI can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0, and `'ask_claude'` and `'ask_web'` from 0.8.0.
 
 ### Browser extensions
 
@@ -165,8 +167,8 @@ If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as abo
 - Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
 - Each run gets its own folder under the temp directory. Skills are installed there, never in the user's `~/.claude` or `~/.codex`. Folders are deleted after two hours unused.
 - The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. With `read_only`, Claude Code has only its tools for reading files in that folder and no shell, and Codex runs with `--sandbox read-only`. By default both run without the user's own settings, hooks and MCP servers, and without web access.
-- An `ask()` runs in a stricter CLI. Codex: no tools but yours, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
-- An `ask()` to Claude Code has no tools but yours, no MCP servers, hooks, skills or settings, saves nothing and works in an empty folder. If it reports another tool, the call ends.
+- An `ask()` runs in a stricter CLI. Codex: no tools but yours and, when the call asks, the web, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
+- An `ask()` to Claude Code has no tools but yours and, when the call asks, the web, no MCP servers, hooks, skills or settings, saves nothing and works in an empty folder. If it reports another tool, the call ends.
 - Claude Code tells the model the email address of the user's Claude account, and gg-login can't turn that off. An app the user approved could ask the model for it.
 - Only fixed flags, a checked model name and a checked session id go on the command line.
 - At most four runs and four `ask()` calls at once. A run stops when the caller disconnects or after an hour.

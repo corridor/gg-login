@@ -39,6 +39,7 @@ else if (args[0] === 'exec') {
         answer({ turn: { id: `turn-${threadId}` } });
         send('turn/started', { turn: { id: `turn-${threadId}` } });
         if (mode === 'hang') return;
+        if (mode === 'search') send('item/started', { item: { type: 'webSearch' } });
         if (mode === 'crash') process.exit(3);
         if (mode === 'shell') return send('item/started', { item: { type: 'commandExecution' } });
         if (mode === 'approval') return put({ id: 900, method: 'item/commandExecution/requestApproval', params: { threadId } });

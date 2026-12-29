@@ -8,7 +8,8 @@ export async function ask(spec, options, client = createClient()) {
   if (spec.cli) return client.ask(spec, options);
   const health = await client.health(options?.signal);
   const choice = health?.allowed ? pick(health, await savedChoice()) : null;
-  const old = choice?.cli === 'claude' && !health.can?.includes('ask_claude');
+  const needs = [choice?.cli === 'claude' && 'ask_claude', spec.web && 'ask_web'].filter(Boolean);
+  const old = choice && needs.some((n) => !health.can?.includes(n));
   if (choice && !old) return client.ask({ ...choice, ...spec }, options);
   const [error, message] = old
     ? ['failed', 'This gg-login is too old. Stop it and start it again with the command in the panel.']
