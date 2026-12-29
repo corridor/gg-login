@@ -1,6 +1,6 @@
 // A ready-made panel that gets a user connected: it shows the command to run, waits for gg-login, and then lets them
 // pick a CLI and a model. For a web page, or an extension's popup, side panel or options page. No dependencies.
-import { createClient, startCommand } from './client.mjs';
+import { createClient } from './client.mjs';
 
 const KEY = 'gg-login';
 const NAMES = { claude: 'Claude Code', codex: 'Codex' };
@@ -88,8 +88,11 @@ export function connectPanel(element, { client = createClient(), onChange } = {}
   let stopped = false;
   let timer;
 
+  let start = '';
+  let code = null;
+
   function command() {
-    const text = startCommand();
+    const text = start;
     const copy = make('button', { type: 'button', textContent: 'Copy' });
     copy.onclick = async () => {
       try {
@@ -135,14 +138,15 @@ export function connectPanel(element, { client = createClient(), onChange } = {}
     const now = JSON.stringify([health && [health.allowed, health.denied, health.clis], panel.choice]);
     if (now === shown) return;
     shown = now;
-    if (!health)
+    if (!code) box.replaceChildren(title("This page can't connect"), note('gg-login only works on pages with an https address.'));
+    else if (!health)
       box.replaceChildren(
         title('Start gg-login'),
         command(),
         note('Paste this into a terminal and keep the terminal open. It needs ', make('a', { href: 'https://nodejs.org', target: '_blank', rel: 'noreferrer', textContent: 'Node.js' }), '.'),
       );
     else if (health.denied) box.replaceChildren(title('Not allowed'), note('To allow it, stop gg-login and start it with:'), command());
-    else if (!health.allowed) box.replaceChildren(title('Allow it in the terminal'), note('gg-login is asking there. Type y and press Enter.'));
+    else if (!health.allowed) box.replaceChildren(title('Allow it in the terminal'), note('gg-login is asking there. If it shows the code ', make('b', { textContent: code }), ', type y and press Enter.'));
     else if (!panel.choice)
       box.replaceChildren(title('Install an AI'), note('gg-login found none. Install and sign in to ', link('claude'), ' or ', link('codex'), '.'));
     else box.replaceChildren(make('p', { className: 'title on', textContent: 'Connected' }), choose(health));
@@ -150,6 +154,8 @@ export function connectPanel(element, { client = createClient(), onChange } = {}
   }
 
   async function look() {
+    start ||= await client.startCommand();
+    code ??= await client.code();
     const health = await client.health();
     panel.choice = health?.allowed ? pick(health, await savedChoice()) : null;
     if (stopped) return;

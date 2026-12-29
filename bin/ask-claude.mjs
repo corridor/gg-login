@@ -190,10 +190,13 @@ export async function ask(bin, spec, { emit, signal }) {
       if (claude.closed) return claude.ended();
       claude.heard = (msg) => {
         try {
-          if (handle(msg)) resolve();
+          if (!handle(msg)) return;
+          resolve();
         } catch (err) {
           reject(err);
         }
+        // it is over: nothing that came along with this message counts
+        claude.heard = () => {};
       };
       request('start', { subtype: 'initialize', systemPrompt: spec.system ?? '', ...(spec.tool ? { sdkMcpServers: [SERVER] } : {}) });
       if (spec.model) request('model', { subtype: 'set_model', model: spec.model });

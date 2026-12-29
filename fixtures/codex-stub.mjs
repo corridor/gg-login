@@ -26,6 +26,9 @@ else if (args[0] === 'exec') {
   createInterface({ input: process.stdin })
     .on('line', (line) => {
       const m = JSON.parse(line);
+      // all of an answer arrives at once, the hardest case for stopping in the middle
+      process.stdout.cork();
+      process.nextTick(() => process.stdout.uncork());
       log({ got: m });
       const answer = (result) => put({ id: m.id, result });
       const threadId = m.params?.threadId;
@@ -41,7 +44,10 @@ else if (args[0] === 'exec') {
         if (mode === 'hang') return;
         if (mode === 'search') send('item/started', { item: { type: 'webSearch' } });
         if (mode === 'crash') process.exit(3);
-        if (mode === 'shell') return send('item/started', { item: { type: 'commandExecution' } });
+        if (mode === 'shell') {
+          send('item/started', { item: { type: 'commandExecution' } });
+          return send('item/agentMessage/delta', { delta: 'too late' });
+        }
         if (mode === 'approval') return put({ id: 900, method: 'item/commandExecution/requestApproval', params: { threadId } });
         if (mode === 'no-model')
           return send('turn/completed', { turn: { status: 'failed', error: { message: 'http 400: {"error":{"code":"model_not_found","message":"No such model"}}' } } });

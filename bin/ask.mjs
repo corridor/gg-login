@@ -443,10 +443,13 @@ export async function ask(bin, spec, { emit, signal }) {
     call.fail = reject;
     call.message = (msg) => {
       try {
-        if (handle(msg)) resolve();
+        if (!handle(msg)) return;
+        resolve();
       } catch (err) {
         reject(err);
       }
+      // it is over: nothing that came along with this message counts
+      call.message = () => {};
     };
   });
   ended.catch(() => {});

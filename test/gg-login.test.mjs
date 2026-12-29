@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, after, it as test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createClient } from '../client.mjs';
+import { makeSite } from '../fixtures/site.mjs';
 
-const SITE = 'https://app.example.com';
+const SITE = await makeSite('https://app.example.com');
 const started = [];
 after(() => started.forEach((s) => (s.child.kill(), rmSync(s.dir, { recursive: true, force: true }))));
 
@@ -39,12 +40,12 @@ async function ggLogin(mode, { claude = false } = {}) {
   const set = (m) => writeFileSync(path.join(bin, 'mode'), m);
   set(mode);
   const p = await freePort();
-  const child = spawn(process.execPath, [new URL('../bin/gg-login.mjs', import.meta.url).pathname, '--port', p, '--allow', SITE], {
+  const child = spawn(process.execPath, [new URL('../bin/gg-login.mjs', import.meta.url).pathname, '--port', p, '--allow', SITE.approval], {
     env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, GG_LOGIN_HOME: path.join(dir, 'home'), TMPDIR: dir, OPENAI_API_KEY: 'sk-secret' },
     stdio: 'ignore',
   });
   const url = `http://127.0.0.1:${p}`;
-  const gg = createClient({ url, local: true });
+  const gg = createClient({ url, local: true, home: path.join(dir, 'home') });
   const s = { dir, bin, codex, child, url, gg, set };
   s.log = () => readFileSync(path.join(bin, 'log'), 'utf8').trim().split('\n').map(JSON.parse); // prettier-ignore
   s.got = (method) => s.log().filter((l) => l.got?.method === method).map((l) => l.got.params); // prettier-ignore
@@ -217,17 +218,49 @@ test('a Codex others could replace is not used', async () => {
 
 test('sites: approved ones may ask but not open a sign-in, others get nothing', async () => {
   const s = await ggLogin('ok');
-  const post = (route, origin, body) =>
-    fetch(s.url + route, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
-  assert.equal((await post('/ask', SITE, spec)).status, 200);
-  assert.equal((await post('/login', SITE, { cli: 'codex' })).status, 403);
+  const post = (route, headers, body) =>
+    fetch(s.url + route, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const { origin } = SITE;
+  const site = { origin, 'x-gg-login-session': (await SITE.signIn(s.url)).token };
+  assert.equal((await post('/ask', site, spec)).status, 200);
+  assert.equal((await post('/login', site, { cli: 'codex' })).status, 403);
+  const evil = await makeSite('https://evil.example');
+  const theirs = { origin: evil.origin, 'x-gg-login-session': (await evil.signIn(s.url)).token };
   for (const route of ['/ask', '/warm', '/login', '/run']) {
-    assert.equal((await post(route, 'https://evil.example', spec)).status, 403, route);
-    assert.equal((await post(route, null, spec)).status, 403, route);
+    assert.equal((await post(route, theirs, spec)).status, 403, route);
+    assert.equal((await post(route, {}, spec)).status, 403, route);
+    assert.equal((await post(route, { origin }, spec)).status, 403, `${route}: the approved address alone`);
+    assert.equal((await post(route, { ...site, origin: evil.origin }, spec)).status, 401, `${route}: another site's session`);
+    assert.equal((await post(route, { 'x-gg-login-client': '1' }, spec)).status, 401, `${route}: a program without the token`);
   }
   assert.deepEqual(await s.gg.login(), { ok: true, signed_in: 'chatgpt' });
   for (const bad of [{ cli: 'other' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { web: 'yes' }, { timeout_s: 0 }, { timeout_s: 4000 }, { tool: { ...tool, name: 'a b' } }])
     assert.match((await ask(s, bad)).exit.message, /400/);
+});
+
+test('only the key that was approved opens a site', async () => {
+  const { url } = await ggLogin('ok');
+  const { origin } = SITE;
+  const allowed = async (token) =>
+    (await (await fetch(`${url}/health`, { headers: { origin, 'x-gg-login-session': token } })).json()).allowed;
+  const good = await SITE.signIn(url);
+  assert.equal(await allowed(good.token), true);
+
+  // someone who writes the approved address on their requests, with a key of their own
+  const faker = await makeSite('https://evil.example');
+  assert.equal(await allowed((await faker.signIn(url, { origin })).token), false);
+  // or who also shows the approved key, which anyone may know, without being able to sign for it
+  assert.equal((await faker.signIn(url, { origin, publicKey: SITE.publicKey })).status, 403);
+  // or who passes on what the real site signed for them: for another address, another program, or used before
+  assert.equal((await SITE.signIn(url, { signedOrigin: 'https://evil.example' })).status, 403);
+  assert.equal((await SITE.signIn(url, { host: '127.0.0.1:1' })).status, 403);
+  const again = await fetch(`${url}/session`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(good.proof) });
+  assert.equal(again.status, 403);
+});
+
+test('the token for programs is only for this user', { skip: process.platform === 'win32' }, async () => {
+  const s = await ggLogin('ok');
+  assert.equal(statSync(path.join(s.dir, 'home', `local-${new URL(s.url).port}`)).mode & 0o777, 0o600);
 });
 
 test('a follow-up gets the edits made since, in the same folder', async () => {

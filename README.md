@@ -13,15 +13,17 @@ It started as the local runner for [GG Skills](https://ggskills.genguardx.ai). A
 ## For your users
 
 1. Install and sign in to [Claude Code](https://code.claude.com/docs) (`claude`) or the Codex CLI (`codex`), or both.
-2. Start gg-login and keep it running:
+2. Start gg-login with the command your app shows, and keep it running. It looks like this:
 
    ```sh
-   npx -y gg-login@latest --allow https://your-app.example.com
+   npx -y gg-login@latest --allow https://your-app.example.com#3f9a0c51d27be8466b1f0e9dc2a87754
    ```
+
+   What follows the `#` is the site's key in that browser (see [How a site proves who it is](#how-a-site-proves-who-it-is)).
 
    From a clone of this repository, run `node bin/gg-login.mjs`.
 
-   Without `--allow`, a site asks in the terminal the first time it connects. Answer `y` to allow it for good, `o` to allow it until gg-login stops, or `N` to refuse. To see the sites you approved, run `npx gg-login --list`. To remove one, run `npx gg-login --revoke <origin>`.
+   Without `--allow`, or without the key, a site asks in the terminal the first time it connects. Check that the site shows the same code as the terminal, then answer `y` to allow it for good, `o` to allow it until gg-login stops, or `N` to refuse. To see the sites you approved, run `npx gg-login --list`. To remove one, run `npx gg-login --revoke <origin>`.
 3. If the browser asks to allow access to devices on your local network, allow it.
 
 Requires Node.js 18 or later.
@@ -32,16 +34,16 @@ Requires Node.js 18 or later.
 npm install gg-login
 ```
 
-`startCommand()` gives your users the `npx` command above.
+`gg.startCommand()` gives your users the `npx` command above.
 
 ```js
-import { createClient, startCommand } from 'gg-login/client';
+import { createClient } from 'gg-login/client';
 
 const gg = createClient(); // http://127.0.0.1:5180
 
 const health = await gg.health(); // null while gg-login isn't running
-if (!health) show(`Run this in a terminal: ${startCommand()}`);
-else if (!health.allowed) show('Approve this site in the gg-login terminal');
+if (!health) show(`Run this in a terminal: ${await gg.startCommand()}`);
+else if (!health.allowed) show(`Approve this site in the gg-login terminal. Its code is ${await gg.code()}`);
 else {
   const models = health.clis.claude.models ?? []; // what this user can run right now
   if (!models.length) return show('Install or update Claude Code');
@@ -131,11 +133,7 @@ Here the model has no shell, files, browser or MCP servers, only your tool and, 
 
 ### Browser extensions
 
-A Chrome (or Edge) extension can use gg-login too. Its address is `chrome-extension://<id>`, and you approve that one id, never extensions in general:
-
-```sh
-npx -y gg-login@latest --allow chrome-extension://abcdefghijklmnopabcdefghijklmnop
-```
+A Chrome (or Edge) extension can use gg-login too. Its address is `chrome-extension://<id>`, and you approve that one id, never extensions in general. `gg.startCommand()`, or the panel, gives the command with the id and the key in it.
 
 Make the calls from the extension's background service worker (give it `http://127.0.0.1:5180/*` under `host_permissions`), so that the request carries the extension's own origin. Don't make them from a content script on someone else's site: those calls count as that site's, and approving the site would let everything running on it use your subscription.
 
@@ -153,7 +151,7 @@ An unpacked extension's id depends on its folder, so it differs on each computer
 
 ### Programs on the same computer
 
-A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It sends an `x-gg-login-client` header that a web page can't send without the browser adding an `Origin`, so it needs no approval.
+A desktop app or local tool can call gg-login too: use `createClient({ local: true })`. It needs no approval: it shows gg-login a token from `~/.gg-login/local-<port>`, a file that only you can read and that changes each time gg-login starts. Before version 0.8.0 no token was needed, so a program with an older client has to update.
 
 Such a program can also call `gg.login()`, which opens Codex's own ChatGPT sign-in in the browser and waits for it. `health().clis.codex.signed_in` says how the user is signed in: `chatgpt`, `api_key` or `none`.
 
@@ -161,7 +159,32 @@ Such a program can also call `gg.login()`, which opens Codex's own ChatGPT sign-
 
 If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as above, NDJSON stream of `{type:"line",line}` then one `{type:"exit",…}`), `POST /ask` (the same, with its own events), `POST /warm` and `POST /login` (`{"cli":"codex"}`), `GET /files?workspace=`, `GET /file?workspace=&path=`, and `GET /changes?workspace=`. From a browser extension, send the `GET` ones as `POST`, as the client does: Chrome leaves `Origin` off an extension's `GET`s, so gg-login couldn't tell which extension is asking.
 
+Every request needs a header that says who is calling. A site or an extension sends `x-gg-login-session`, which it gets in two steps:
+
+1. `POST /session` with `{}` answers `{ challenge }`.
+2. Sign `gg-login\n<your origin>\n127.0.0.1:5180\n<challenge>` with a P-256 key (ECDSA, SHA-256), and send `POST /session` with `{ publicKey, challenge, signature }`, all base64url and the public key raw. The answer is `{ token }`.
+
+The key's fingerprint, for `--allow`, is the first 32 hex digits of the SHA-256 of the raw public key. A program on the same computer sends its token as `x-gg-login-client`. On a `401`, get a new one: gg-login was restarted.
+
 ## How it keeps users safe
+
+### How a site proves who it is
+
+A browser says on each request which site it comes from, in the `Origin` header, and a web page can't change that. But another extension can rewrite the header, and any program can write what it likes. So from version 0.8.0 the address isn't enough:
+
+- The client makes a private key in the browser's storage for your site or extension. No code can read it out, not even yours.
+- The user approves the address together with the key's fingerprint. The start command contains both, so there's nothing extra to do.
+- Before gg-login answers, the client signs a one-time challenge that names the site and this gg-login. What it signs is no use to anyone else.
+
+A key belongs to one browser profile. In another browser, or after clearing the site's data, the user approves the site again. The key needs `https`, `localhost` or an extension; a page on plain `http` can't be approved.
+
+What this can't stop:
+
+- An extension that the user lets change the pages of an approved **site** can act as that site, as it can with everything else there. An approved **extension** doesn't have this problem.
+- Different apps you run on the same `localhost` port, one after the other, are one site to the browser and share a key.
+- A program that already runs as the user can start `claude` or `codex` by itself.
+
+### And also
 
 - It listens only on `127.0.0.1` and answers only requests addressed to it by that name, which blocks DNS rebinding. It opts in to Chrome's Private Network Access.
 - Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
@@ -182,7 +205,7 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 | Flag / env var                  | Default        | Purpose                                         |
 | ------------------------------- | -------------- | ----------------------------------------------- |
 | `--port`, `GG_LOGIN_PORT`       | `5180`         | Port to listen on                               |
-| `--allow`, `GG_LOGIN_ORIGINS`   |                | Sites allowed while it runs (env: comma-separated) |
+| `--allow`, `GG_LOGIN_ORIGINS`   |                | Sites allowed while it runs, as `<origin>#<key>` (env: comma-separated) |
 | `GG_LOGIN_HOME`                 | `~/.gg-login`  | Where approved sites are saved                  |
 
 ## Releasing

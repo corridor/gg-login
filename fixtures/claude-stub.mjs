@@ -18,6 +18,9 @@ else
   createInterface({ input: process.stdin })
     .on('line', (line) => {
       const m = JSON.parse(line);
+      // all of an answer arrives at once, the hardest case for stopping in the middle
+      process.stdout.cork();
+      process.nextTick(() => process.stdout.uncork());
       log({ claude: m });
       if (m.type === 'control_request')
         put({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [{ value: 'haiku', displayName: 'Haiku' }] } } });

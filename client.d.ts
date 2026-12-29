@@ -1,6 +1,7 @@
 export declare const DEFAULT_URL: string;
 
-/** The command your users run to start gg-login for your site: `npx -y gg-login@latest --allow <origin>`. */
+/** The command that starts gg-login: `npx -y gg-login@latest --allow <origin>`. Prefer `client.startCommand()`, whose
+ * command also approves this browser's key, so gg-login has nothing left to ask. */
 export declare function startCommand(origin?: string): string;
 
 export type Cli = "claude" | "codex";
@@ -125,6 +126,11 @@ export type Done = { ok: boolean; error?: string; message?: string };
 
 export type Client = {
   url: string;
+  /** The command that starts gg-login with your site, in this browser, already approved. From version 0.8.0. */
+  startCommand(): Promise<string>;
+  /** The code gg-login shows when it asks the user about your site: show it too, so they can compare. Null on plain
+   * http (except localhost), where the browser keeps no key and your site can't be approved. */
+  code(): Promise<string | null>;
   /** gg-login's status, or null when it isn't running or can't be reached. Asks the user to approve your site. */
   health(signal?: AbortSignal): Promise<Health | null>;
   /** Runs one CLI turn, passing each line of its JSON output to `onLine`. Never throws. Abort to stop the CLI. */
@@ -143,4 +149,4 @@ export type Client = {
   changes(workspace: string): Promise<{ files: FileMap; deleted: string[] } | null>;
 };
 
-export declare function createClient(options?: { url?: string; local?: boolean }): Client;
+export declare function createClient(options?: { url?: string; /** a program on the same computer, not a web page */ local?: boolean; /** where gg-login keeps its files, if not ~/.gg-login */ home?: string }): Client;

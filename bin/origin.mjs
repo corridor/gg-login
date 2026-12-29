@@ -22,3 +22,14 @@ export function normalizeOrigin(s) {
 
 /** True for a browser extension, as opposed to a web site. */
 export const isExtensionOrigin = (origin) => origin.startsWith('chrome-extension://');
+
+const KEY = /^#([0-9a-f]{32})$/;
+
+/**
+ * An approval as it is written, `<origin>#<key>`: the site or extension, and the fingerprint of the key it has to
+ * prove it holds. `key` is null when it isn't there; null when the origin is no good either.
+ */
+export function parseApproval(s) {
+  const origin = normalizeOrigin(s);
+  return origin && { origin, key: KEY.exec(new URL(s).hash)?.[1] ?? null };
+}

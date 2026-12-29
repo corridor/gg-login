@@ -16,8 +16,18 @@
 
 - A call from an extension's background no longer ends when Chrome stops the background after 30 quiet seconds.
 
+### Changed
+
+- **A site or extension now proves who it is with a key, not just its address.** Update the client to 0.8.0 together with gg-login: an older client can't connect to gg-login 0.8.0. The 0.8.0 client still works with an older gg-login.
+- Sites approved for good before 0.8.0 are asked about once more, because they have no key yet.
+- `client.startCommand()` gives the start command with the key in it, and `client.code()` the code to compare when gg-login asks in the terminal. `startCommand()` without a client still works, but then gg-login has to ask.
+- A program using `createClient({ local: true })` shows a token from a file only the user can read. Programs with an older client need to update.
+
 ### Security
 
+- Another browser extension could rewrite the `Origin` header of its requests, and a program could write any, to pass as a site you approved. Neither works any more, because they don't have the site's key ([#4](https://github.com/corridor/gg-login/issues/4)). This affects 0.3.0 to 0.7.0.
+- Another user of the same computer could use gg-login as a local program. That now needs the token.
+- When a call was ended because the CLI used something it shouldn't, text that arrived in the same moment could still be passed on. Now nothing is.
 - A browser extension can't pass as a program on the same computer to get in without approval ([#5](https://github.com/corridor/gg-login/pull/5)).
 
 ## 0.7.0 (2026-12-27)

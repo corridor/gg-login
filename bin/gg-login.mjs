@@ -12,7 +12,8 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import * as answer from './ask.mjs';
 import * as claudeAnswer from './ask-claude.mjs';
-import { isExtensionOrigin, normalizeOrigin } from './origin.mjs';
+import { isExtensionOrigin, normalizeOrigin, parseApproval } from './origin.mjs';
+import * as identity from './sessions.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are signed in to, for the sites you approve.
@@ -20,8 +21,9 @@ const HELP = `gg-login ${VERSION}: run the Claude Code and Codex CLIs you are si
 Usage: gg-login [--allow <origin>]... [--port <n>]
        gg-login --list | --revoke <origin> | --help
 
-  --allow <origin>    Let this site use gg-login while it runs (e.g. https://app.example.com),
-                      or one browser extension (chrome-extension://<its 32-letter id>)
+  --allow <origin>#<key>
+                      Let this site or browser extension use gg-login while it runs. It shows you this
+                      command itself: the key is how it proves who it is
   --port <n>          Port to listen on (default 5180, or GG_LOGIN_PORT)
   --list              Show the sites you approved for good
   --revoke <origin>   Forget a site you approved
@@ -48,7 +50,10 @@ function parseArgs(argv) {
       const v = value();
       return normalizeOrigin(v) ?? fail(`not a site origin: ${v}`);
     };
-    if (a === '--allow') opts.allow.push(origin());
+    if (a === '--allow') {
+      const v = value();
+      opts.allow.push(parseApproval(v) ?? fail(`not a site origin: ${v}`));
+    }
     else if (a === '--port') opts.port = Number(value());
     else if (a === '--list') opts.list = true;
     else if (a === '--revoke') opts.revoke = origin();
@@ -67,10 +72,15 @@ const port = opts.port;
 const home = process.env.GG_LOGIN_HOME ?? path.join(homedir(), '.gg-login');
 const allowedFile = path.join(home, 'allowed-origins.json');
 
+/** One approval: an address and the key it was approved with. */
+const idOf = ({ origin, key }) => `${origin}#${key}`;
+const originOf = (id) => id.split('#')[0];
+
 async function loadSaved() {
   try {
     const list = JSON.parse(await readFile(allowedFile, 'utf8'));
-    return Array.isArray(list) ? list.map(normalizeOrigin).filter(Boolean) : [];
+    // those from before 0.8.0 have no key, so they are asked about once more
+    return Array.isArray(list) ? list.map(parseApproval).filter((a) => a?.key).map(idOf) : [];
   } catch {
     return [];
   }
@@ -82,27 +92,32 @@ async function save(list) {
 }
 
 const saved = new Set(await loadSaved());
-const sessionAllowed = new Set([
-  ...opts.allow,
-  ...(process.env.GG_LOGIN_ORIGINS ?? '')
-    .split(',')
-    .map((o) => normalizeOrigin(o.trim()))
-    .filter(Boolean),
-]);
+const sessionAllowed = new Set(
+  [
+    ...opts.allow,
+    ...(process.env.GG_LOGIN_ORIGINS ?? '')
+      .split(',')
+      .map((o) => parseApproval(o.trim()))
+      .filter(Boolean),
+  ]
+    // without a key anyone could claim to be that site: it is asked about in the terminal, like any other
+    .filter((a) => a.key)
+    .map(idOf),
+);
 // Sites you said no to, so they don't ask again until gg-login restarts.
 const denied = new Set();
-const isAllowed = (origin) => saved.has(origin) || sessionAllowed.has(origin);
+const isAllowed = (session) => saved.has(idOf(session)) || sessionAllowed.has(idOf(session));
 
 if (opts.help) {
   console.log(HELP);
   process.exit(0);
 }
 if (opts.list) {
-  console.log(saved.size ? [...saved].sort().join('\n') : 'No sites approved yet.');
+  console.log(saved.size ? [...new Set([...saved].map(originOf))].sort().join('\n') : 'No sites approved yet.');
   process.exit(0);
 }
 if (opts.revoke) {
-  saved.delete(opts.revoke);
+  for (const id of saved) if (originOf(id) === opts.revoke) saved.delete(id);
   await save([...saved]);
   console.log(`Forgot ${opts.revoke}.`);
   process.exit(0);
@@ -122,22 +137,36 @@ function terminalInput() {
 
 let asking = Promise.resolve();
 const pendingAsk = new Set();
-/** Asks in the terminal whether a new site may use gg-login; one question at a time, never twice for one site. */
-function requestApproval(origin) {
-  if (pendingAsk.has(origin) || denied.has(origin) || isAllowed(origin)) return;
+const toldOld = new Set();
+/** A site whose client can't prove who it is, because it is from before 0.8.0. */
+function tellOld(origin) {
+  if (toldOld.has(origin) || toldOld.size > 50) return;
+  toldOld.add(origin);
+  console.log(`\n  ✗ ${origin} uses an older gg-login client, which can't prove who it is. It needs version 0.8.0 or later.\n`);
+}
+
+/**
+ * Asks in the terminal whether a new site may use gg-login; one question at a time, never twice for one site. The
+ * code is the start of the key: the site shows it too, so you can tell the question comes from there.
+ */
+function requestApproval(session) {
+  const { origin, key } = session;
+  if (pendingAsk.has(origin) || denied.has(origin) || isAllowed(session)) return;
+  const code = key.slice(0, 6).toUpperCase();
+  const another = [...saved, ...sessionAllowed].some((id) => originOf(id) === origin);
   pendingAsk.add(origin);
   asking = asking
     .then(async () => {
       const input = terminalInput();
       if (!input) {
-        console.log(`\n  ✗ ${origin} wants to use gg-login. To allow it, restart with  --allow ${origin}\n`);
+        console.log(`\n  ✗ ${origin} wants to use gg-login. If it shows you the code ${code}, allow it by restarting with\n    --allow ${idOf(session)}\n    If it shows another code or none, something else is pretending to be it.\n`);
         denied.add(origin);
         return;
       }
       const rl = createInterface({ input, output: process.stdout });
       const answer = await new Promise((resolve) =>
         rl.question(
-          `\n  ? ${isExtensionOrigin(origin) ? `The browser extension ${origin}` : origin} wants to run Claude Code / Codex on this computer, on your subscription.\n    Allow it? [y = always / o = only until gg-login stops / N] `,
+          `\n  ? ${isExtensionOrigin(origin) ? `The browser extension ${origin}` : origin} wants to run Claude Code / Codex on this computer, on your subscription.\n    ${another ? 'You approved it before, with another key. That is normal in another browser or after clearing its data.\n    ' : ''}It should be showing you the code ${code}. If it isn't, say no.\n    Allow it? [y = always / o = only until gg-login stops / N] `,
           resolve,
         ),
       );
@@ -145,11 +174,11 @@ function requestApproval(origin) {
       if (input !== process.stdin) input.destroy();
       const a = answer.trim().toLowerCase();
       if (a === 'y' || a === 'yes') {
-        saved.add(origin);
+        saved.add(idOf(session));
         await save([...saved]);
         console.log(`  ✓ Allowed ${origin} (undo with: gg-login --revoke ${origin})\n`);
       } else if (a === 'o') {
-        sessionAllowed.add(origin);
+        sessionAllowed.add(idOf(session));
         console.log(`  ✓ Allowed ${origin} until gg-login stops\n`);
       } else {
         denied.add(origin);
@@ -186,10 +215,9 @@ const MODEL = /^[A-Za-z0-9][\w.:@-]{0,127}$/;
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
 const SKILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SKILLS_DIR = { claude: ['.claude', 'skills'], codex: ['.agents', 'skills'] };
-// A header a browser can't add without a CORS preflight, which carries an Origin: a request that has it and no
-// Origin comes from a program on this computer, not from a web page. A browser extension can send both of those, but
-// the browser marks its requests with Sec-Fetch-Site, which `fetch` can't set or leave out.
+// The token of a program on this computer, from a file only you can read, and the session of a site (see sessions.mjs).
 const LOCAL_CLIENT_HEADER = 'x-gg-login-client';
+const SESSION_HEADER = 'x-gg-login-session';
 
 let running = 0;
 let asks = 0;
@@ -835,22 +863,36 @@ const server = http.createServer(async (req, res) => {
   if (origin) res.setHeader('access-control-allow-origin', origin);
   res.setHeader('vary', 'Origin');
   res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
-  res.setHeader('access-control-allow-headers', `Content-Type, ${LOCAL_CLIENT_HEADER}`);
+  res.setHeader('access-control-allow-headers', `Content-Type, ${SESSION_HEADER}`);
   // Chrome's Private Network Access: an HTTPS page calling 127.0.0.1 must be let in explicitly.
   if (req.headers['access-control-request-private-network'] === 'true')
     res.setHeader('access-control-allow-private-network', 'true');
   if (req.method === 'OPTIONS') return send(204, null);
 
-  const local = !origin && req.headers[LOCAL_CLIENT_HEADER] !== undefined && req.headers['sec-fetch-site'] === undefined;
-  const allowed = local || (origin !== undefined && isAllowed(origin));
+  const given = { local: req.headers[LOCAL_CLIENT_HEADER], session: req.headers[SESSION_HEADER] };
+  const local = !origin && req.headers['sec-fetch-site'] === undefined && identity.isLocalToken(given.local);
+  const session = origin && given.session ? identity.sessionOf(given.session, origin) : null;
+  // from before gg-login was restarted, or never good: the client signs in again
+  if ((given.local && !local) || (given.session && !session)) return send(401, { error: 'signed_out' });
+  const allowed = local || (session !== null && isAllowed(session));
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
   // Chrome leaves Origin off an extension's GETs, so an extension reads with POST to say who it is.
   const reading = req.method === 'GET' || req.method === 'POST';
   try {
+    // A site proves here which key it holds. That alone allows nothing.
+    if (req.method === 'POST' && url.pathname === '/session') {
+      if (!origin || normalizeOrigin(origin) !== origin) return send(400, { error: 'invalid origin' });
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') return send(415, { error: 'JSON required' });
+      const proof = await readJson(req);
+      if (!proof?.signature) return send(200, { challenge: identity.challenge() });
+      const token = await identity.open({ ...proof, origin, host: req.headers.host });
+      return token ? send(200, { token }) : send(403, { error: 'invalid proof' });
+    }
     if (reading && url.pathname === '/health') {
       const base = { ok: true, name: 'gg-login', version: VERSION, allowed };
       if (!allowed) {
-        if (origin && normalizeOrigin(origin) === origin) requestApproval(origin);
+        if (session) requestApproval(session);
+        else if (origin && normalizeOrigin(origin) === origin) tellOld(origin);
         return send(200, { ...base, denied: origin ? denied.has(origin) : false });
       }
       lookAgain();
@@ -933,9 +975,10 @@ server
   .on('error', (err) => {
     fail(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Is gg-login already running? (use --port to change)` : err.message);
   })
-  .listen(port, '127.0.0.1', () => {
+  .listen(port, '127.0.0.1', async () => {
+    await identity.writeLocalToken(home, port).catch((err) => console.error(`  Programs on this computer can't connect: ${err.message}`));
     const mark = (c) => (c ? `✓ ${c.version || 'found'}` : '✗ not found');
-    const sites = [...new Set([...saved, ...sessionAllowed])].sort();
+    const sites = [...new Set([...saved, ...sessionAllowed].map(originOf))].sort();
     console.log(`
   gg-login ${VERSION}
   ─────────────────────────────────────

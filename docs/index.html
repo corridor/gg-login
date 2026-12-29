@@ -64,6 +64,8 @@
 
 const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
 
+<p>Your page needs an <code>https</code> address, or <code>localhost</code> while you build it.</p>
+
 <h3>3. Ask a question</h3>
 <pre><code>const answer = document.querySelector('#answer');
 
@@ -165,14 +167,16 @@ console.log(result.error ? result.message : text);</code></pre>
   <li>Install <a href="https://nodejs.org">Node.js</a> 18 or later, and <a href="https://code.claude.com/docs">Claude Code</a> or <a href="https://developers.openai.com/codex/cli">Codex</a>, and sign in to it.</li>
   <li>Paste the command from your panel into a terminal, and keep the terminal open. The command looks like this:</li>
 </ul>
-<pre><code>npx -y gg-login@latest --allow https://your-app.example.com</code></pre>
+<pre><code>npx -y gg-login@latest --allow https://your-app.example.com#3f9a0c51d27be8466b1f0e9dc2a87754</code></pre>
 <ul>
+  <li>Copy it from your panel, not from here. The part after the <code>#</code> is a key that belongs to your app in their browser, so nothing else can pretend to be it.</li>
   <li>If the browser asks to let the site reach apps or devices on their network, allow it.</li>
 </ul>
 
 <h3>What they should know</h3>
 <ul>
   <li>Only the sites and extensions they allow can use gg-login.</li>
+  <li>If gg-login asks in the terminal, they should say yes only when the panel shows the same code.</li>
   <li>Usage counts toward their own Claude or ChatGPT plan.</li>
   <li>Claude Code tells the model the email address of their Claude account, so an app they allow could find it out.</li>
   <li>To see what they've allowed for good, they can run <code>npx gg-login --list</code>. To remove one, <code>npx gg-login --revoke</code> and its address.</li>
