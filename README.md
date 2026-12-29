@@ -6,6 +6,8 @@ Let your web app run **Claude Code** and **Codex** on your users' own computers,
 your web app ──fetch──▶ gg-login on 127.0.0.1:5180 ──▶ claude / codex (the user's own sign-in)
 ```
 
+**[Step-by-step instructions](https://corridor.github.io/gg-login/)** for a web app and for a Chrome extension.
+
 It started as the local runner for [GG Skills](https://ggskills.genguardx.ai). Any site can use it.
 
 ## For your users
@@ -53,6 +55,22 @@ else {
 
 Check `health()` every couple of seconds until it says `allowed`. Each call from a site that isn't approved yet asks the user once.
 
+### A ready-made panel
+
+`connectPanel()` shows your users the command to run, waits for gg-login, and then lets them pick a CLI and a model. It works in a web page and in an extension. From version 0.8.0.
+
+```js
+import { connectPanel } from 'gg-login/panel';
+
+const panel = connectPanel(document.querySelector('#gg-login'), {
+  onChange: ({ connected }) => (askButton.disabled = !connected),
+});
+// later
+await panel.client.ask({ ...panel.choice, prompt: 'Hello' }, { onEvent });
+```
+
+Set `--gg-text`, `--gg-muted`, `--gg-border`, `--gg-control`, `--gg-code` and `--gg-accent` on the element to change its colors. Call `panel.stop()` when you remove it.
+
 ### Models
 
 For each CLI it finds, `health()` gives the models that CLI offers this user, as `{ id, label, description }` with its default first. The list comes from the CLI itself, so it depends on the installed version and the user's plan, and your app doesn't need one of its own. Asking for it uses none of the plan. gg-login looks again every so often while your page is checking, so a CLI that is installed or updated meanwhile shows up without a restart. `models` is empty when the CLI didn't answer.
@@ -87,12 +105,12 @@ The repository's own `.claude`, `.codex` and `.mcp.json` are left out, because t
 
 ### Asking a model directly
 
-`run()` starts an agent. When your app only needs an answer, about a screenshot for example, use `ask()`: Codex stays open between calls, so each one costs only the model's own time, and pictures go straight to the model without touching the disk.
+`run()` starts an agent. When your app only needs an answer, about a screenshot for example, use `ask()`: a CLI is kept ready between calls, so they skip most of its start-up, and pictures go straight to the model without touching the disk.
 
 ```js
 const exit = await gg.ask(
   {
-    cli: 'codex', // the only one so far
+    cli: 'codex', // or 'claude', from version 0.8.0
     model: 'gpt-6.1-terra', // leave it out for the CLI's own default
     system: 'Answer in one line.',
     prompt: 'Where is the Save button?',
@@ -103,9 +121,11 @@ const exit = await gg.ask(
 );
 ```
 
-The events are `text`, `call`, `usage` and `retry` (Codex starts its reply again, so drop the text so far). Give a `tool` (`{ name, description, input, reply }`, where `input` is a JSON Schema) and the model can call it. Each call comes back as `{ type: 'call', arguments }`, and `reply` is what the model is told. `gg.warm()` gets Codex ready before the first call.
+The events are `text`, `call`, `usage` and `retry` (the CLI starts its reply again, so drop the text so far). Give a `tool` (`{ name, description, input, reply }`, where `input` is a JSON Schema) and the model can call it. Each call comes back as `{ type: 'call', arguments }`, and `reply` is what the model is told. `gg.warm(cli)` gets that CLI ready before the first call.
 
-Here the model has no shell, files, browser, web search or MCP servers, only your tool. `error` is `unsafe` when Codex can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0.
+Codex stays open for all calls. An open Claude Code is a single conversation, so each call gets its own, and the next one is started ahead. One that gets no call for five minutes is stopped.
+
+Here the model has no shell, files, browser, web search or MCP servers, only your tool. `error` is `unsafe` when the CLI can't be locked down that far or tries anything else, and `signed_out` when it needs a sign-in. `health().can` includes `'ask'` from version 0.6.0, and `'ask_claude'` from 0.8.0.
 
 ### Browser extensions
 
@@ -116,6 +136,18 @@ npx -y gg-login@latest --allow chrome-extension://abcdefghijklmnopabcdefghijklmn
 ```
 
 Make the calls from the extension's background service worker (give it `http://127.0.0.1:5180/*` under `host_permissions`), so that the request carries the extension's own origin. Don't make them from a content script on someone else's site: those calls count as that site's, and approving the site would let everything running on it use your subscription.
+
+From version 0.8.0 the package has what an extension needs, as plain files that work without a build step:
+
+| File | Purpose |
+| --- | --- |
+| `gg-login/panel` | `connectPanel(element)` for the popup, side panel or options page. Its command already names your extension. The choice is kept in `chrome.storage`, which needs the `storage` permission |
+| `gg-login/extension` | For the background: `ask()` with what the user picked in the panel, and `serveContentScripts()` |
+| `gg-login/extension/content.js` | List it before your own content script. It adds `ggLogin.ask()` and `ggLogin.health()`, which go through the background. The page can't see them |
+
+During a call the background sends Chrome a sign of life, because Chrome stops a background worker after 30 quiet seconds. [examples/chrome-extension](examples/chrome-extension) is a small extension that uses all three.
+
+An unpacked extension's id depends on its folder, so it differs on each computer. To keep one id, put the `key` from the Chrome Web Store's developer dashboard in your manifest.
 
 ### Programs on the same computer
 
@@ -133,7 +165,9 @@ If you'd rather not use the client: `GET /health`, `POST /run` (JSON body as abo
 - Only sites the user approved can run anything or read files. Others can only see that gg-login is there, which is what lets them ask.
 - Each run gets its own folder under the temp directory. Skills are installed there, never in the user's `~/.claude` or `~/.codex`. Folders are deleted after two hours unused.
 - The CLI runs in that folder with its own sandbox. Claude Code runs with `acceptEdits` and its Bash sandbox. Codex runs with `--sandbox workspace-write` and never asks for approval. With `read_only`, Claude Code has only its tools for reading files in that folder and no shell, and Codex runs with `--sandbox read-only`. By default both run without the user's own settings, hooks and MCP servers, and without web access.
-- An `ask()` runs in a stricter Codex: no tools but yours, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
+- An `ask()` runs in a stricter CLI. Codex: no tools but yours, a read-only sandbox, nothing saved, and none of your API keys in its environment. gg-login checks that every MCP server is off before it sends anything, and won't use a Codex that other users of the computer could replace (macOS and Linux).
+- An `ask()` to Claude Code has no tools but yours, no MCP servers, hooks, skills or settings, saves nothing and works in an empty folder. If it reports another tool, the call ends.
+- Claude Code tells the model the email address of the user's Claude account, and gg-login can't turn that off. An app the user approved could ask the model for it.
 - Only fixed flags, a checked model name and a checked session id go on the command line.
 - At most four runs and four `ask()` calls at once. A run stops when the caller disconnects or after an hour.
 
@@ -151,7 +185,7 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 
 ## Releasing
 
-Bump `version` in `package.json`, merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
+Bump `version` in `package.json`, put the release date in [CHANGELOG.md](CHANGELOG.md), merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
 
 ## License
 

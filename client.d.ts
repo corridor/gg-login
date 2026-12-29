@@ -25,7 +25,7 @@ export type Health = {
   /** only once allowed */
   clis?: Record<Cli, { found: boolean; version?: string; /** as the CLI lists them, its default first */ models?: Model[]; /** Codex only, when it says: how the user is signed in */ signed_in?: "chatgpt" | "api_key" | "none" }>;
   /** what this gg-login can do; missing before 0.6.0, which had only "run" */
-  can?: ("run" | "ask" | "edits" | "read_only")[];
+  can?: ("run" | "ask" | "ask_claude" | "edits" | "read_only")[];
 };
 
 /** Files as base64, by path relative to their folder. */
@@ -79,8 +79,8 @@ export type Exit = {
 };
 
 export type AskSpec = {
-  /** Only Codex for now. */
-  cli: "codex";
+  /** "claude" needs version 0.8.0, when `health().can` includes "ask_claude". */
+  cli: Cli;
   /** A model's `id`. Leave it out for the CLI's own default. */
   model?: string | null;
   /** The instructions the model works under. */
@@ -104,13 +104,13 @@ export type AskSpec = {
 export type AskEvent =
   | { type: "text"; text: string }
   | { type: "call"; arguments: unknown }
-  /** Codex starts its reply again: drop the text so far. */
+  /** The CLI starts its reply again: drop the text so far. */
   | { type: "retry" }
   | { type: "usage"; input_tokens?: number; output_tokens?: number };
 
 export type AskExit = {
   type: "exit";
-  /** null on success; "unsafe" when Codex couldn't be locked down or tried another tool */
+  /** null on success; "unsafe" when the CLI couldn't be locked down or tried another tool */
   error: "cli_missing" | "signed_out" | "unsafe" | "timeout" | "stopped" | "failed" | "not_allowed" | "busy" | null;
   version?: string;
   message?: string;
@@ -124,10 +124,10 @@ export type Client = {
   health(signal?: AbortSignal): Promise<Health | null>;
   /** Runs one CLI turn, passing each line of its JSON output to `onLine`. Never throws. Abort to stop the CLI. */
   run(spec: RunSpec, options?: { signal?: AbortSignal; onLine?: (line: string) => void }): Promise<Exit>;
-  /** One model call, with pictures and no agent: Codex stays open between calls. Never throws. */
+  /** One model call, with pictures and no agent: a CLI is kept ready between calls. Never throws. */
   ask(spec: AskSpec, options?: { signal?: AbortSignal; onEvent?: (event: AskEvent) => void }): Promise<AskExit>;
   /** Gets the CLI ready before the first `ask`. Sends nothing to a model. */
-  warm(cli?: "codex"): Promise<Done>;
+  warm(cli?: Cli): Promise<Done>;
   /** Opens the CLI's own sign-in in the browser and waits for it. Only for programs on the same computer. */
   login(cli?: "codex"): Promise<Done & { signed_in?: "chatgpt" | "api_key" | "none" | null }>;
   /** The files in a run's folder (without skill copies and dependency folders). */

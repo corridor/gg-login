@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Page summary (gg-login example)",
+  "version": "1.0",
+  "description": "Summarizes the page you are on with your own Claude Code or Codex.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:5180/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["node_modules/gg-login/extension/content.js", "content.js"]
+    }
+  ]
+}

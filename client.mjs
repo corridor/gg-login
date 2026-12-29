@@ -8,6 +8,17 @@ export const startCommand = (origin = globalThis.location?.origin) =>
   `npx -y gg-login@latest${origin ? ` --allow ${origin}` : ''}`;
 
 /**
+ * Chrome stops an extension's background worker after 30 quiet seconds, even in the middle of a call. Using one of
+ * Chrome's own functions counts as activity, so a call does that until it ends. Does nothing anywhere else.
+ */
+function stayAwake() {
+  const runtime = globalThis.document ? null : globalThis.chrome?.runtime;
+  if (!runtime?.getPlatformInfo) return () => {};
+  const timer = setInterval(() => runtime.getPlatformInfo(() => {}), 20_000);
+  return () => clearInterval(timer);
+}
+
+/**
  * @param {{ url?: string, local?: boolean }} [options] `local: true` from a program on the same computer (not a
  * web page): it sends the header gg-login takes as proof the caller isn't a site.
  */
@@ -29,7 +40,16 @@ export function createClient({ url = DEFAULT_URL, local = false } = {}) {
   }
 
   /** Posts JSON and passes on each event of the answer until its exit. */
-  async function stream(route, spec, signal, onEvent) {
+  async function stream(...call) {
+    const rest = stayAwake();
+    try {
+      return await answer(...call);
+    } finally {
+      rest();
+    }
+  }
+
+  async function answer(route, spec, signal, onEvent) {
     let exit = { type: 'exit', exit_code: null, error: 'failed', message: 'Lost contact with gg-login.' };
     let res;
     try {

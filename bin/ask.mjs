@@ -1,4 +1,5 @@
-// One model call with pictures, for apps that need an answer rather than an agent: `POST /ask`.
+// One model call with pictures, for apps that need an answer rather than an agent: `POST /ask`. This is the Codex side
+// and what both CLIs share; Claude Code's is in ask-claude.mjs.
 //
 // Codex stays open between calls as `codex app-server` (JSON-RPC over stdio), so a call pays no start-up, and it is
 // locked down harder than a run: no shell, apps, plugins, browser, sub-agents, web search or MCP servers (the running
@@ -12,7 +13,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 const windows = process.platform === 'win32';
-const CALL_LIMIT_MS = 90_000;
+export const CALL_LIMIT_MS = 90_000;
 const COMMAND_LIMIT_MS = 15_000;
 const MAX_LINE = 32 * 1024 * 1024;
 const MCP_NAME = /^[A-Za-z0-9_-]+$/;
@@ -41,7 +42,7 @@ const ENV_KEEP = [
 ]; // prettier-ignore
 
 /** An error with a kind for the program and words for the person. */
-const problem = (error, message) => Object.assign(new Error(message), { error });
+export const problem = (error, message) => Object.assign(new Error(message), { error });
 
 // ── who may have changed the CLI ────────────────────────────────────────────────────────────────────────────────
 
@@ -69,8 +70,8 @@ export function trusted(bin) {
   }
 }
 
-function childEnv(bin) {
-  const keep = (k) => ENV_KEEP.includes(windows ? k.toUpperCase() : k) || k.startsWith('LC_');
+function childEnv(bin, more) {
+  const keep = (k) => [...ENV_KEEP, ...more].includes(windows ? k.toUpperCase() : k) || k.startsWith('LC_');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => keep(k)));
   if (!windows) {
     // Where Codex is, where it really lives and this Node (an npm install starts with `env node`), and the system's.
@@ -81,9 +82,10 @@ function childEnv(bin) {
   return env;
 }
 
-function start(bin, args, cwd) {
+/** Starts a CLI with a trimmed environment; `more` names variables it needs besides the usual ones. */
+export function start(bin, args, cwd, more = []) {
   const shell = windows && /\.(cmd|bat)$/i.test(bin);
-  return spawn(bin, args, { cwd, shell, env: childEnv(bin), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  return spawn(bin, args, { cwd, shell, env: childEnv(bin, more), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 }
 
 /** A short command's output, or null when it failed. */
@@ -320,7 +322,7 @@ export function setUp(options) {
   ({ version, workdir } = options);
 }
 
-const live = new Set(); // every open Codex process
+export const live = new Set(); // every open Codex process, and Claude Code's (see ask-claude.mjs)
 let open = null; // { key, server: Promise<Server> }
 
 async function connect(bin, { args, servers }) {
@@ -362,12 +364,12 @@ export function reset() {
   old?.server.then((s) => s.retire(), () => {}); // prettier-ignore
 }
 
-/** Stops every open Codex as gg-login exits. */
+/** Stops every open CLI as gg-login exits. */
 export function stopNow() {
   for (const child of live) child.kill('SIGKILL');
 }
 
-const untrusted = (bin) => problem('unsafe', `Other users of this computer could replace ${bin}, so gg-login won't use it.`);
+export const untrusted = (bin) => problem('unsafe', `Other users of this computer could replace ${bin}, so gg-login won't use it.`);
 
 // ── one call ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -380,7 +382,7 @@ const text = (v, max) => typeof v === 'string' && v.length < max;
 export function validAsk(s, MODEL) {
   return (
     isObject(s) &&
-    s.cli === 'codex' &&
+    ['claude', 'codex'].includes(s.cli) &&
     (absent(s.model) || MODEL.test(s.model)) &&
     text(s.prompt, 400_000) &&
     s.prompt.length > 0 &&

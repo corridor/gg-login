@@ -11,6 +11,7 @@ import { devNull, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import * as answer from './ask.mjs';
+import * as claudeAnswer from './ask-claude.mjs';
 import { isExtensionOrigin, normalizeOrigin } from './origin.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -720,7 +721,10 @@ async function run(spec, who, res) {
   });
 }
 
-/** One model call with pictures (see ask.mjs), as events and then one exit. */
+const ASKING = { claude: claudeAnswer, codex: answer };
+const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+
+/** One model call with pictures (see ask.mjs and ask-claude.mjs), as events and then one exit. */
 async function runAsk(spec, who, res) {
   const cli = clis[spec.cli];
   const stopped = new AbortController();
@@ -733,12 +737,12 @@ async function runAsk(spec, who, res) {
   let exit = { type: 'exit', error: null, version: cli?.version };
   asks += 1;
   try {
-    if (!cli) throw Object.assign(new Error('Codex is not installed.'), { error: 'cli_missing' });
-    await answer.ask(cli.bin, spec, { emit, signal: stopped.signal });
+    if (!cli) throw Object.assign(new Error(`${CLI_NAMES[spec.cli]} is not installed.`), { error: 'cli_missing' });
+    await ASKING[spec.cli].ask(cli.bin, spec, { emit, signal: stopped.signal });
     console.log(`  ✓ ${label}`);
   } catch (err) {
     exit = { ...exit, error: err.error ?? 'failed', message: err.message };
-    if (err.error === 'signed_out') cli.signedIn = 'none';
+    if (err.error === 'signed_out' && spec.cli === 'codex') cli.signedIn = 'none';
     console.log(`  ✗ ${label} — ${exit.error}${exit.error === 'stopped' ? '' : `: ${err.message}`}`);
   } finally {
     asks -= 1;
@@ -854,7 +858,7 @@ const server = http.createServer(async (req, res) => {
         c
           ? { found: true, version: c.version, models: c.models, ...(c.signedIn ? { signed_in: c.signedIn } : {}) }
           : { found: false };
-      return send(200, { ...base, can: ['run', 'ask', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
+      return send(200, { ...base, can: ['run', 'ask', 'ask_claude', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
     if (!allowed) return send(403, { error: 'not_allowed' });
     const who = origin ?? 'local';
@@ -873,14 +877,14 @@ const server = http.createServer(async (req, res) => {
         if (asks >= MAX_RUNS) return send(429, { error: 'busy' });
         return await runAsk(spec, who, res);
       }
-      if (spec?.cli !== 'codex') return send(400, { error: 'invalid cli' });
+      if (!(url.pathname === '/warm' ? ['claude', 'codex'] : ['codex']).includes(spec?.cli)) return send(400, { error: 'invalid cli' });
       // Opening a sign-in page is for the person at this computer to start, not for a site.
       if (url.pathname === '/login' && !local) return send(403, { error: 'not_allowed' });
       // it may have been installed a moment ago
-      if (!clis.codex) await detect();
-      if (!clis.codex) return send(200, { ok: false, error: 'cli_missing' });
+      if (!clis[spec.cli]) await detect();
+      if (!clis[spec.cli]) return send(200, { ok: false, error: 'cli_missing' });
       try {
-        if (url.pathname === '/warm') await answer.warm(clis.codex.bin);
+        if (url.pathname === '/warm') await ASKING[spec.cli].warm(clis[spec.cli].bin);
         else {
           const ok = await answer.logIn(clis.codex.bin);
           clis.codex.listedAt = 0; // the models depend on the plan
@@ -916,6 +920,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 answer.setUp({ version: VERSION, workdir: path.join(home, 'empty') });
+// Claude Code tells the model its folder, so not one with your user name in it. No run can have a name with a dot.
+claudeAnswer.setUp({ workdir: path.join(root, '.empty') });
 process.on('exit', answer.stopNow);
 await mkdir(root, { recursive: true });
 await detect();

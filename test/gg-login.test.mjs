@@ -13,7 +13,7 @@ after(() => started.forEach((s) => (s.child.kill(), rmSync(s.dir, { recursive: t
 
 let port = 5300 + (process.pid % 500);
 /** A gg-login of its own, over a Codex that behaves as `mode` says. */
-async function ggLogin(mode) {
+async function ggLogin(mode, { claude = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'gg-test-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
@@ -21,6 +21,12 @@ async function ggLogin(mode) {
   copyFileSync(new URL('../fixtures/codex-stub.mjs', import.meta.url), codex + '.mjs');
   writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${codex}.mjs" "$@"\n`);
   chmodSync(codex, 0o755);
+  if (claude) {
+    const file = path.join(bin, 'claude');
+    copyFileSync(new URL('../fixtures/claude-stub.mjs', import.meta.url), file + '.mjs');
+    writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${file}.mjs" "$@"\n`);
+    chmodSync(file, 0o755);
+  }
   const set = (m) => writeFileSync(path.join(bin, 'mode'), m);
   set(mode);
   const p = ++port;
@@ -34,7 +40,8 @@ async function ggLogin(mode) {
   s.log = () => readFileSync(path.join(bin, 'log'), 'utf8').trim().split('\n').map(JSON.parse); // prettier-ignore
   s.got = (method) => s.log().filter((l) => l.got?.method === method).map((l) => l.got.params); // prettier-ignore
   started.push(s);
-  for (let i = 0; i < 100 && !(s.health = await gg.health()); i++) await sleep(50);
+  // it can take a while when all the tests start one at once
+  for (let i = 0; i < 400 && !(s.health = await gg.health()); i++) await sleep(50);
   assert.ok(s.health, 'gg-login started');
   return s;
 }
@@ -50,7 +57,7 @@ async function ask(s, more = {}, options = {}) {
 describe('gg-login', { concurrency: 4 }, () => {
 test('a call hands over the tool call once and keeps a locked-down Codex open', async () => {
   const s = await ggLogin('ok');
-  assert.deepEqual(s.health.can, ['run', 'ask', 'edits', 'read_only']);
+  assert.deepEqual(s.health.can, ['run', 'ask', 'ask_claude', 'edits', 'read_only']);
   assert.equal(s.health.clis.codex.signed_in, 'chatgpt');
   assert.deepEqual(await s.gg.warm(), { ok: true });
   for (let i = 0; i < 2; i++) {
@@ -121,6 +128,38 @@ for (const [mode, error, words] of [
     if (!['shell', 'approval', 'no-model', 'no-lockdown'].includes(mode)) assert.equal((await ask(s)).exit.error, null);
   });
 
+test('Claude Code answers too, each call in a process of its own that was started ahead', async () => {
+  const s = await ggLogin('ok', { claude: true });
+  assert.ok(s.health.can.includes('ask_claude'));
+  assert.deepEqual(await s.gg.warm('claude'), { ok: true });
+  for (const prompt of ['one', 'two']) {
+    const { exit, events } = await ask(s, { cli: 'claude', model: 'haiku', prompt, effort: null });
+    assert.equal(exit.error, null, exit.message);
+    assert.deepEqual(events, [
+      { type: 'text', text: 'half' },
+      { type: 'retry' },
+      { type: 'text', text: prompt },
+      { type: 'call', arguments: { lines: ['click 1 2'] } },
+      { type: 'usage', input_tokens: 10, output_tokens: 2 },
+    ]);
+  }
+  const asked = s.log().filter((l) => l.claude?.type === 'user');
+  assert.equal(new Set(asked.map((l) => l.pid)).size, 2, 'nothing is shared between calls');
+  assert.equal(asked[0].claude.message.content[0].source.data, '/9g=');
+  const started = s.log().filter((l) => l.args?.includes('--input-format=stream-json'));
+  assert.equal(started[0].pid, asked[0].pid, 'the first call used the one warm() started');
+  for (const flag of ['--tools=', '--strict-mcp-config', '--setting-sources=']) assert.ok(started[0].args.includes(flag), flag);
+  assert.ok(!started[0].env.includes('OPENAI_API_KEY'));
+});
+
+for (const [mode, error] of [['extra-tool', 'unsafe'], ['signed-out', 'signed_out'], ['crash', 'failed']])
+  test(`Claude Code: ${mode} ends the call`, async () => {
+    const s = await ggLogin(mode, { claude: true });
+    const { exit, events } = await ask(s, { cli: 'claude' });
+    assert.equal(exit.error, error, exit.message);
+    assert.deepEqual(events, []);
+  });
+
 test('stopping a call interrupts Codex and leaves it usable', async () => {
   const s = await ggLogin('hang');
   const stop = new AbortController();
@@ -152,7 +191,7 @@ test('sites: approved ones may ask but not open a sign-in, others get nothing', 
     assert.equal((await post(route, null, spec)).status, 403, route);
   }
   assert.deepEqual(await s.gg.login(), { ok: true, signed_in: 'chatgpt' });
-  for (const bad of [{ cli: 'claude' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { tool: { ...tool, name: 'a b' } }])
+  for (const bad of [{ cli: 'other' }, { prompt: '' }, { model: '--x' }, { images: [{ type: 'text/html', data: '' }] }, { tool: { ...tool, name: 'a b' } }])
     assert.match((await ask(s, bad)).exit.message, /400/);
 });
 

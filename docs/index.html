@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gg-login</title>
+<meta name="description" content="How to use gg-login in a web app or a Chrome extension.">
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --text: #1f2328; --muted: #59636e; --line: #d8dee4; --code: #f6f8fa; --accent: #0969da; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --line: #30363d; --code: #161b22; --accent: #4493f8; } }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 20px; max-width: 760px; margin: auto; font-size: 15px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  nav a:first-child { color: var(--text); font-weight: 600; margin-right: auto; }
+  main { max-width: 760px; margin: auto; padding: 32px 20px 80px; }
+  h1 { font-size: 32px; line-height: 1.25; margin: 0 0 12px; }
+  h2 { font-size: 24px; margin: 56px 0 8px; padding-top: 32px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 6px; }
+  p, ul { margin: 0 0 12px; }
+  ul { padding-left: 22px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  code { font: 0.875em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .code { position: relative; margin: 0 0 14px; }
+  pre { margin: 0; padding: 14px 16px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
+  .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .code button:hover { color: var(--text); }
+  .notice { padding: 12px 16px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; }
+  .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
+</style>
+</head>
+<body>
+<header><nav aria-label="Main">
+  <a href="#top">gg-login</a>
+  <a href="#web-app">Web app</a>
+  <a href="#extension">Chrome extension</a>
+  <a href="#users">Your users</a>
+  <a href="https://github.com/corridor/gg-login/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/corridor/gg-login">GitHub</a>
+</nav></header>
+<main id="top">
+
+<h1>gg-login</h1>
+<p>gg-login lets your web app or Chrome extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
+<p>The user runs one command in a terminal. Your page or extension then talks to gg-login on their computer, and gg-login runs Claude Code or Codex.</p>
+<p class="notice" id="unreleased"><strong>Coming in version 0.8.0.</strong> The connect panel and the Chrome extension support described here aren't on npm yet, so these steps won't work until 0.8.0 is released. The <a href="https://github.com/corridor/gg-login/blob/main/CHANGELOG.md">changelog</a> shows what's out now.</p>
+<p>Pick what you're building: a <a href="#web-app">web app</a> or a <a href="#extension">Chrome extension</a>.</p>
+
+<h2 id="web-app">Use it in a web app</h2>
+
+<h3>1. Install the package</h3>
+<pre><code>npm install gg-login</code></pre>
+
+<h3>2. Add the connect panel</h3>
+<p>The panel shows the user the command to run. Once they're connected, it lets them pick an AI and a model.</p>
+<pre><code>&lt;div id="gg-login"&gt;&lt;/div&gt;
+&lt;button id="ask"&gt;Ask&lt;/button&gt;
+&lt;p id="answer"&gt;&lt;/p&gt;</code></pre>
+<pre><code>import { connectPanel } from 'gg-login/panel';
+
+const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
+
+<h3>3. Ask a question</h3>
+<pre><code>const answer = document.querySelector('#answer');
+
+document.querySelector('#ask').onclick = async () =&gt; {
+  if (!panel.choice) return; // not connected yet
+  answer.textContent = '';
+
+  const result = await panel.client.ask(
+    { ...panel.choice, prompt: 'Write a haiku about the sea.' },
+    {
+      onEvent(event) {
+        if (event.type === 'text') answer.textContent += event.text;
+        if (event.type === 'retry') answer.textContent = ''; // it starts again
+      },
+    },
+  );
+
+  if (result.error) answer.textContent = result.message ?? result.error;
+};</code></pre>
+<p>For longer jobs where the AI works on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
+
+<h2 id="extension">Use it in a Chrome extension</h2>
+<p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
+
+<h3>1. Install the package in your extension's folder</h3>
+<pre><code>npm install gg-login</code></pre>
+
+<h3>2. Update your manifest</h3>
+<p class="file">manifest.json</p>
+<pre><code>{
+  "manifest_version": 3,
+  "name": "My extension",
+  "version": "1.0",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:5180/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*"],
+      "js": ["node_modules/gg-login/extension/content.js", "content.js"]
+    }
+  ]
+}</code></pre>
+<p>Leave out <code>content_scripts</code> if your extension doesn't add anything to web pages.</p>
+
+<h3>3. Show the connect panel in your popup</h3>
+<p class="file">popup.html</p>
+<pre><code>&lt;!doctype html&gt;
+&lt;meta charset="utf-8"&gt;
+&lt;style&gt;body { width: 340px; margin: 16px; }&lt;/style&gt;
+&lt;div id="gg-login"&gt;&lt;/div&gt;
+&lt;script type="module" src="popup.js"&gt;&lt;/script&gt;</code></pre>
+<p class="file">popup.js</p>
+<pre><code>import { connectPanel } from './node_modules/gg-login/panel.mjs';
+
+connectPanel(document.querySelector('#gg-login'));</code></pre>
+
+<h3>4. Connect your background script</h3>
+<p class="file">background.js</p>
+<pre><code>import { serveContentScripts } from './node_modules/gg-login/extension/background.mjs';
+
+serveContentScripts();</code></pre>
+
+<h3>5. Ask a question from a page</h3>
+<p>It uses the AI and model the user picked in the popup.</p>
+<p class="file">content.js</p>
+<pre><code>let text = '';
+
+const result = await ggLogin.ask(
+  { prompt: 'Summarize this page:\n' + document.body.innerText.slice(0, 50000) },
+  {
+    onEvent(event) {
+      if (event.type === 'text') text += event.text;
+      if (event.type === 'retry') text = ''; // it starts again
+    },
+  },
+);
+
+console.log(result.error ? result.message : text);</code></pre>
+<p>Put this inside an <code>async</code> function, such as a button's click handler. To ask from the background script instead, import <code>ask</code> from the same file as <code>serveContentScripts</code>.</p>
+
+<h3>6. Try it</h3>
+<ul>
+  <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
+  <li>Click your extension's icon and follow the panel.</li>
+  <li>Reload the page you want to use it on.</li>
+</ul>
+
+<h2 id="users">What your users do</h2>
+<ul>
+  <li>Install <a href="https://nodejs.org">Node.js</a> 18 or later, and <a href="https://code.claude.com/docs">Claude Code</a> or <a href="https://developers.openai.com/codex/cli">Codex</a>, and sign in to it.</li>
+  <li>Paste the command from your panel into a terminal, and keep the terminal open. The command looks like this:</li>
+</ul>
+<pre><code>npx -y gg-login@latest --allow https://your-app.example.com</code></pre>
+<ul>
+  <li>If the browser asks to let the site reach apps or devices on their network, allow it.</li>
+</ul>
+
+<h3>What they should know</h3>
+<ul>
+  <li>Only the sites and extensions they allow can use gg-login.</li>
+  <li>Usage counts toward their own Claude or ChatGPT plan.</li>
+  <li>Claude Code tells the model the email address of their Claude account, so an app they allow could find it out.</li>
+  <li>To see what they've allowed for good, they can run <code>npx gg-login --list</code>. To remove one, <code>npx gg-login --revoke</code> and its address.</li>
+</ul>
+
+<p>Something not working? <a href="https://github.com/corridor/gg-login/issues">Open an issue</a>.</p>
+</main>
+<script>
+  for (const pre of document.querySelectorAll('pre')) {
+    const box = document.createElement('div');
+    box.className = 'code';
+    pre.replaceWith(box);
+    const copy = document.createElement('button');
+    copy.textContent = 'Copy';
+    copy.onclick = async () => {
+      await navigator.clipboard.writeText(pre.textContent);
+      copy.textContent = 'Copied';
+      setTimeout(() => (copy.textContent = 'Copy'), 1500);
+    };
+    pre.tabIndex = 0;
+    box.append(pre, copy);
+  }
+</script>
+</body>
+</html>

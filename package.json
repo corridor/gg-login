@@ -1,6 +1,6 @@
 {
   "name": "gg-login",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Let your web app run the Claude Code and Codex CLIs your users are already signed in to, on their own computer and their own subscription",
   "repository": {
     "type": "git",
@@ -21,15 +21,28 @@
       "types": "./client.d.ts",
       "default": "./client.mjs"
     },
+    "./panel": {
+      "types": "./panel.d.ts",
+      "default": "./panel.mjs"
+    },
+    "./extension": {
+      "types": "./extension/background.d.ts",
+      "default": "./extension/background.mjs"
+    },
+    "./extension/content.js": "./extension/content.js",
     "./bin/gg-login.mjs": "./bin/gg-login.mjs",
     "./package.json": "./package.json"
   },
   "types": "./client.d.ts",
   "files": [
     "bin/",
+    "extension/",
+    "panel.mjs",
+    "panel.d.ts",
     "client.mjs",
     "client.d.ts",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
