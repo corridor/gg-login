@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms and disclaimer - gg-login</title>
+<meta name="description" content="What gg-login does with your Claude or ChatGPT account, and what to check in Anthropic's and OpenAI's terms.">
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --text: #1f2328; --muted: #59636e; --line: #d8dee4; --code: #f6f8fa; --accent: #0969da; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --line: #30363d; --code: #161b22; --accent: #4493f8; } }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 20px; max-width: 760px; margin: auto; font-size: 15px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  nav a:first-child { color: var(--text); font-weight: 600; margin-right: auto; }
+  main { max-width: 760px; margin: auto; padding: 32px 20px 80px; }
+  h1 { font-size: 32px; line-height: 1.25; margin: 0 0 12px; }
+  h2 { font-size: 24px; margin: 56px 0 8px; padding-top: 32px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 6px; }
+  p, ul { margin: 0 0 12px; }
+  ul { padding-left: 22px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  code { font: 0.875em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .code { position: relative; margin: 0 0 14px; }
+  pre { margin: 0; padding: 14px 16px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
+  .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .code button:hover { color: var(--text); }
+  figure { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  img { display: block; width: 100%; height: auto; }
+  .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
+</style>
+</head>
+<body>
+<header><nav aria-label="Main">
+  <a href="./">gg-login</a>
+  <a href="./#web-app">Web app</a>
+  <a href="./#extension">Chrome extension</a>
+  <a href="https://github.com/corridor/gg-login">GitHub</a>
+</nav></header>
+<main>
+
+<h1>Terms and disclaimer</h1>
+<p>gg-login is an independent open-source project. It isn't made, approved or endorsed by Anthropic or OpenAI. Neither company has told us that using gg-login is allowed under its terms.</p>
+<p>Your use of Claude Code and Codex is covered by your own agreement with Anthropic or OpenAI. Read their terms and decide for yourself. This page explains how we understand them. It isn't legal advice.</p>
+<p>We last checked their terms on December 29, 2026. They change often, and their own pages always come first.</p>
+
+<h2>What gg-login does</h2>
+<ul>
+  <li>It runs on your computer and starts the Claude Code or Codex you installed there, without changing it.</li>
+  <li>You sign in with Anthropic's or OpenAI's own sign-in. gg-login doesn't ask for your password, or read, store or share your sign-in.</li>
+  <li>It accepts connections only from your own computer, and only from the apps you allow.</li>
+  <li>Your questions go from Claude Code or Codex to Anthropic or OpenAI, and count toward your own plan. The app that asked gets the answer.</li>
+</ul>
+
+<h2 id="anthropic">Claude Code and Anthropic</h2>
+<ul>
+  <li>Anthropic lets you sign in to Claude Code, unmodified, with your own Claude plan. Its help center says that running Claude Code from a script counts toward that plan.</li>
+  <li>Anthropic tells developers who build products on Claude to use an API key. Without its approval, they may not offer Claude sign-in in their apps, or send requests through their users' Claude plans on the users' behalf.</li>
+  <li><strong>What's unclear:</strong> gg-login only starts your own Claude Code on your own computer, but the question comes from someone else's app. We haven't found a statement from Anthropic about this case. It may decide that it isn't allowed.</li>
+</ul>
+<p>Read Anthropic's <a href="https://code.claude.com/docs/en/legal-and-compliance">rules for Claude Code</a>, <a href="https://www.anthropic.com/legal/consumer-terms">consumer terms</a>, <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> and <a href="https://www.anthropic.com/legal/aup">usage policy</a>.</p>
+
+<h2 id="openai">Codex and OpenAI</h2>
+<ul>
+  <li>OpenAI offers ways to build Codex into other apps. gg-login uses one of them, the Codex app server.</li>
+  <li>Local and open-source apps that already use its sign-in may keep doing so. OpenAI recommends that they move to its newer service, Sign in with ChatGPT.</li>
+  <li>OpenAI doesn't allow that sign-in for commercial or hosted services. They have to apply for Sign in with ChatGPT.</li>
+  <li><strong>What's unclear:</strong> gg-login is local and open source, but an app that uses it may be commercial or hosted. gg-login is not Sign in with ChatGPT, and isn't one of its partners.</li>
+</ul>
+<p>Read OpenAI's <a href="https://learn.chatgpt.com/docs/app-server">rules for the Codex app server</a>, <a href="https://learn.chatgpt.com/docs/sign-in-with-chatgpt">Sign in with ChatGPT</a>, <a href="https://openai.com/policies/row-terms-of-use/">terms of use</a> and <a href="https://openai.com/policies/usage-policies/">usage policies</a>.</p>
+
+<h2 id="developers">If you build an app with gg-login</h2>
+<ul>
+  <li>Check that your app is allowed under Anthropic's and OpenAI's terms. If it's commercial or hosted, ask them first, or use their APIs with your own key.</li>
+  <li>Let each person use only their own account, on their own computer. Never share one account between people, resell its usage, or run gg-login on a server for others.</li>
+  <li>Don't collect anyone's sign-in, and don't try to get around usage limits.</li>
+  <li>Tell your users that questions go to Anthropic or OpenAI and count toward their plan, and what your app does with the answers.</li>
+  <li>Don't suggest that Anthropic, OpenAI or gg-login made or approved your app. Follow <a href="https://www.anthropic.com/legal/trademark-guidelines">Anthropic's</a> and <a href="https://openai.com/brand/">OpenAI's</a> rules for their names and logos.</li>
+</ul>
+
+<h2 id="users">If you use an app with gg-login</h2>
+<ul>
+  <li>Allow only apps you trust. An app you allow can use your plan until you remove it.</li>
+  <li>If Anthropic or OpenAI decides that this use breaks its terms, it could limit or close your account.</li>
+  <li>If you use a work account, check with your company first.</li>
+  <li>AI answers can be wrong. Check anything important.</li>
+</ul>
+
+<h2 id="warranty">No warranty</h2>
+<p>gg-login is free software under the <a href="https://github.com/corridor/gg-login/blob/main/LICENSE">Apache License 2.0</a>. As the license sets out, it comes as it is, without warranties, and its authors' liability is limited. You're responsible for how you use it.</p>
+<p>Claude, Claude Code and Anthropic are trademarks of Anthropic. ChatGPT, Codex and OpenAI are trademarks of OpenAI.</p>
+<p>Is something here wrong or out of date? <a href="https://github.com/corridor/gg-login/issues">Tell us</a>.</p>
+</main>
+</body>
+</html>
