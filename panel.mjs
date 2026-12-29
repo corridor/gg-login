@@ -53,6 +53,42 @@ export function pick(health, saved) {
   return { cli, model: (models.find((m) => cli === saved?.cli && m.id === saved.model) ?? models[0]).id };
 }
 
+const WHY = {
+  not_connected: 'Connect Claude or ChatGPT first.',
+  not_allowed: 'Allow this in the gg-login terminal.',
+  too_old: 'This gg-login is too old. Stop it and start it again.',
+  cli_missing: 'Install Claude Code or Codex.',
+  signed_out: 'Sign in to Claude Code or Codex first.',
+  timeout: 'It took too long.',
+  stopped: 'Stopped.',
+  busy: 'Too many questions at once. Try again in a moment.',
+};
+
+/** An Error to throw: `code` for the program, `message` for the user. */
+export const askError = (code, message) => Object.assign(new Error(message ?? WHY[code] ?? 'Something went wrong. Try again.'), { code });
+
+/** Asks `question`, a text or `{ prompt, … }`, with the user's `choice`, and resolves with the whole answer. */
+export async function answer(client, choice, question, { signal, onText, onEvent } = {}) {
+  const spec = typeof question === 'string' ? { prompt: question } : question;
+  const model = !spec.cli || spec.cli === choice.cli ? choice.model : undefined; // theirs only goes with their CLI
+  let text = '';
+  const exit = await client.ask(
+    { cli: choice.cli, model, ...spec },
+    {
+      signal,
+      onEvent(event) {
+        if (event.type === 'text' || event.type === 'retry') {
+          text = event.type === 'text' ? text + event.text : ''; // on a retry it starts again
+          onText?.(text);
+        }
+        onEvent?.(event);
+      },
+    },
+  );
+  if (exit.error) throw askError(exit.error, exit.message);
+  return text;
+}
+
 const STYLE = `
   :host {
     display: block; font: 15px/1.5 var(--gg-font, system-ui, -apple-system, 'Segoe UI', sans-serif); letter-spacing: normal;
@@ -131,7 +167,11 @@ export function connectPanel(element, { client = createClient(), clis = Object.k
   box.setAttribute('aria-live', 'polite');
   shadow.replaceChildren(box);
 
-  const panel = { client, choice: null, stop };
+  const panel = { client, choice: null, stop, ask };
+  async function ask(question, options) {
+    if (!panel.choice) throw askError('not_connected');
+    return answer(client, panel.choice, question, options);
+  }
   let wanted = null; // the CLI they clicked, not connected yet
   let start = '';
   let code = null;

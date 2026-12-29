@@ -59,7 +59,7 @@ Check `health()` every couple of seconds until it says `allowed`. Each call from
 
 ### A ready-made panel
 
-`connectPanel()` shows your users a **Continue with Claude** button, and one for ChatGPT, which runs Codex. The first time, a click copies the start command and shows them what to do with it. While gg-login is running, one click is enough. It works in a web page and in an extension. From version 0.8.0; the buttons are from 0.9.0. To offer only one, pass `clis: ['claude']`.
+`connectPanel()` shows your users a **Continue with Claude** button, and one for ChatGPT, which runs Codex. The first time, a click copies the start command and shows them what to do with it. While gg-login is running, one click is enough. It works in a web page and in an extension. To offer only one, pass `clis: ['claude']`.
 
 ```js
 import { connectPanel } from 'gg-login/panel';
@@ -68,8 +68,10 @@ const panel = connectPanel(document.querySelector('#gg-login'), {
   onChange: ({ connected }) => (askButton.disabled = !connected),
 });
 // later
-await panel.client.ask({ ...panel.choice, prompt: 'Hello' }, { onEvent });
+const answer = await panel.ask('Write a haiku about the sea.');
 ```
+
+`panel.ask()` uses the AI and model the user picked, and resolves with the whole answer. It throws an `Error` with a `code`, and a `message` you can show. The question is a text, or the fields of [`ask()`](#asking-a-model-directly) without `cli` and `model`. Pass `onText` to show the answer so far, `signal` to stop, and `onEvent` for everything else. From version 0.9.0.
 
 Set `--gg-text`, `--gg-muted`, `--gg-border`, `--gg-control`, `--gg-hover`, `--gg-accent` and `--gg-on-accent` on the element to change its colors, and `--gg-font` for its font. Call `panel.stop()` when you remove it.
 
@@ -137,15 +139,22 @@ A Chrome (or Edge) extension can use gg-login too. Its address is `chrome-extens
 
 Make the calls from the extension's background service worker (give it `http://127.0.0.1:5180/*` under `host_permissions`), so that the request carries the extension's own origin. Don't make them from a content script on someone else's site: those calls count as that site's, and approving the site would let everything running on it use your subscription.
 
-From version 0.8.0 the package has what an extension needs, as plain files that work without a build step:
+```js
+const answer = await ggLogin.ask('Summarize this page: ' + document.body.innerText);
+```
+
+It takes what `panel.ask()` takes. If the user isn't connected, it opens a page where they can connect, brings them back and goes on with the question. With `connect: false` it throws `not_connected` instead.
+
+The package has what an extension needs, as plain files that work without a build step:
 
 | File | Purpose |
 | --- | --- |
 | `gg-login/panel` | `connectPanel(element)` for the popup, side panel or options page. Its command already names your extension. The choice is kept in `chrome.storage`, which needs the `storage` permission |
-| `gg-login/extension` | For the background: `ask()` with what the user picked in the panel, and `serveContentScripts()` |
+| `gg-login/extension` | For the background: `ask()`, and `serveContentScripts()`, which gives it to your content scripts |
+| `gg-login/extension/connect.html` | The page to connect on. `ask()` opens it, and you can make it your `default_popup`. If a bundler leaves it out, `ask()` opens your own popup, which then needs the panel |
 | `gg-login/extension/content.js` | List it before your own content script. It adds `ggLogin.ask()` and `ggLogin.health()`, which go through the background. The page can't see them |
 
-During a call the background sends Chrome a sign of life, because Chrome stops a background worker after 30 quiet seconds. [examples/chrome-extension](examples/chrome-extension) is a small extension that uses all three.
+During a call the background sends Chrome a sign of life, because Chrome stops a background worker after 30 quiet seconds. [examples/chrome-extension](examples/chrome-extension) is a small extension that uses them.
 
 An unpacked extension's id depends on its folder, so it differs on each computer. To keep one id, put the `key` from the Chrome Web Store's developer dashboard in your manifest.
 

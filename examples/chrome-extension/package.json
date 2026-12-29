@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "gg-login": "^0.8.0"
+    "gg-login": "^0.9.0"
   }
 }

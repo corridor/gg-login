@@ -6,7 +6,7 @@
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1:5180/*"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html" },
+  "action": { "default_popup": "node_modules/gg-login/extension/connect.html" },
   "content_scripts": [
     {
       "matches": ["https://*/*", "http://*/*"],

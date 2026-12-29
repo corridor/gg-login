@@ -1,7 +1,12 @@
 # Changelog
 
-## 0.9.0 (not released yet)
+## 0.9.0 (2026-12-29)
 
+- **Asking takes one line.** `panel.ask()` in a web page, and `ask()` and `ggLogin.ask()` in an extension, take a text and resolve with the whole answer, from whichever AI the user connected. `onText` gives the answer so far.
+- In an extension, asking opens a page to connect on when the user isn't connected, and goes on once they are.
+- `gg-login/extension/connect.html` is that page, ready to be your extension's popup.
+- **Changed:** `ask()` from `gg-login/extension`, and `ggLogin.ask()`, used to resolve with `{ error, message }` and give the text in events. They now resolve with the text and throw an `Error` with a `code`. `createClient().ask()` is as it was.
+- After the user disconnects, an extension's questions no longer go to the first CLI found.
 - The connect panel is now a **Continue with Claude** button, and one for ChatGPT. It has the services' own logos. A click copies the start command and says what to do with it; while gg-login is running, one click connects. From an extension's popup the steps open in a tab, because Chrome closes a popup when the user goes to the terminal.
 - The panel asks gg-login nothing until the user clicks, and has a way to disconnect.
 - Its colors follow the page it is on, not only the computer's dark mode.

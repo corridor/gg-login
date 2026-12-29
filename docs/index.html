@@ -63,14 +63,13 @@
   <source srcset="panel-dark.png" media="(prefers-color-scheme: dark)">
   <img src="panel-light.png" width="760" height="382" alt="The panel's first screen, with the buttons Continue with Claude and Continue with ChatGPT, and the next one, which says the command is copied and asks the user to paste it in Terminal.">
 </picture></figure>
-<p>This design comes with version 0.9.0, which isn't on npm yet. Until then you get the panel from 0.8.0, and the code below works with both.</p>
 <pre><code>&lt;div id="gg-login"&gt;&lt;/div&gt;
 &lt;button id="ask"&gt;Ask&lt;/button&gt;
 &lt;p id="answer"&gt;&lt;/p&gt;</code></pre>
 <pre><code>import { connectPanel } from 'gg-login/panel';
 
 const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
-<p>It follows your page's light or dark <code>color-scheme</code>. To match your own design, set its colors and font in your CSS. From 0.9.0 you can also offer only one AI, with <code>connectPanel(element, { clis: ['claude'] })</code>.</p>
+<p>It follows your page's light or dark <code>color-scheme</code>. To match your own design, set its colors and font in your CSS. You can also offer only one AI, with <code>connectPanel(element, { clis: ['claude'] })</code>.</p>
 <pre><code>#gg-login {
   --gg-accent: #4f46e5;    /* the main button */
   --gg-on-accent: #fff;    /* the text on it */
@@ -80,25 +79,20 @@ const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
 <p>Your page needs an <code>https</code> address, or <code>localhost</code> while you build it.</p>
 
 <h3>3. Ask a question</h3>
+<pre><code>const text = await panel.ask('Write a haiku about the sea.');</code></pre>
+<p>It uses the AI and model the user picked, and gives you the whole answer. If something goes wrong, it throws an error whose <code>message</code> you can show. This example shows the answer while it's being written:</p>
 <pre><code>const answer = document.querySelector('#answer');
 
 document.querySelector('#ask').onclick = async () =&gt; {
-  if (!panel.choice) return; // not connected yet
-  answer.textContent = '';
-
-  const result = await panel.client.ask(
-    { ...panel.choice, prompt: 'Write a haiku about the sea.' },
-    {
-      onEvent(event) {
-        if (event.type === 'text') answer.textContent += event.text;
-        if (event.type === 'retry') answer.textContent = ''; // it starts again
-      },
-    },
-  );
-
-  if (result.error) answer.textContent = result.message ?? result.error;
+  try {
+    await panel.ask('Write a haiku about the sea.', {
+      onText: (text) =&gt; (answer.textContent = text), // all of it so far
+    });
+  } catch (error) {
+    answer.textContent = error.message;
+  }
 };</code></pre>
-<p>Add <code>web: true</code> next to the prompt to let the AI search the web. When the AI should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
+<p>To let the AI search the web, ask with <code>{ prompt: '…', web: true }</code>. When it should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
 
 <h2 id="extension">Use it in a Chrome extension</h2>
 <p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
@@ -115,7 +109,7 @@ document.querySelector('#ask').onclick = async () =&gt; {
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1:5180/*"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html" },
+  "action": { "default_popup": "node_modules/gg-login/extension/connect.html" },
   "content_scripts": [
     {
       "matches": ["https://*/*"],
@@ -123,61 +117,39 @@ document.querySelector('#ask').onclick = async () =&gt; {
     }
   ]
 }</code></pre>
-<p>Leave out <code>content_scripts</code> if your extension doesn't add anything to web pages.</p>
+<p>The popup here is our ready-made page to connect and pick a model. If you have a popup of your own, keep it. You can put the <a href="#panel">connect panel</a> in it.</p>
 
-<h3>3. Show the connect panel in your popup</h3>
-<p class="file">popup.html</p>
-<pre><code>&lt;!doctype html&gt;
-&lt;meta charset="utf-8"&gt;
-&lt;style&gt;
-  :root { color-scheme: light dark; }
-  body { width: 340px; margin: 0 auto; padding: 24px; box-sizing: border-box; }
-&lt;/style&gt;
-&lt;div id="gg-login"&gt;&lt;/div&gt;
-&lt;script type="module" src="popup.js"&gt;&lt;/script&gt;</code></pre>
-<p class="file">popup.js</p>
-<pre><code>import { connectPanel } from './node_modules/gg-login/panel.mjs';
-
-connectPanel(document.querySelector('#gg-login'));</code></pre>
-
-<p>From 0.9.0, the panel moves to a tab after the click, because Chrome closes a popup when the user goes to the terminal.</p>
-
-<h3>4. Connect your background script</h3>
+<h3>3. Connect your background script</h3>
 <p class="file">background.js</p>
 <pre><code>import { serveContentScripts } from './node_modules/gg-login/extension/background.mjs';
 
 serveContentScripts();</code></pre>
 
-<h3>5. Ask a question from a page</h3>
-<p>It uses the AI and model the user picked in the popup.</p>
+<h3>4. Ask a question</h3>
 <p class="file">content.js</p>
-<pre><code>let text = '';
+<pre><code>const answer = await ggLogin.ask('Summarize this page:\n' + document.body.innerText.slice(0, 50000));</code></pre>
+<p>If the user isn't connected yet, a tab opens where they can connect to Claude or ChatGPT. Then they're brought back, and the question goes on.</p>
+<p>Put this inside an <code>async</code> function, such as a button's click handler. For a question the user didn't ask for, add <code>{ connect: false }</code> as the second argument, so that no tab opens.</p>
+<p>To ask from the background script, you don't need the content script or <code>serveContentScripts</code>:</p>
+<pre><code>import { ask } from './node_modules/gg-login/extension/background.mjs';
 
-const result = await ggLogin.ask(
-  { prompt: 'Summarize this page:\n' + document.body.innerText.slice(0, 50000) },
-  {
-    onEvent(event) {
-      if (event.type === 'text') text += event.text;
-      if (event.type === 'retry') text = ''; // it starts again
-    },
-  },
-);
+const answer = await ask('Write a haiku about the sea.');</code></pre>
 
-console.log(result.error ? result.message : text);</code></pre>
-<p>Put this inside an <code>async</code> function, such as a button's click handler. To ask from the background script instead, import <code>ask</code> from the same file as <code>serveContentScripts</code>.</p>
+<h3>5. Add more, if you need it</h3>
+<pre><code>try {
+  await ggLogin.ask(
+    { prompt: 'Who runs this company? ' + location.hostname, web: true },
+    { onText: (text) =&gt; (box.textContent = text) }, // all of it so far
+  );
+} catch (error) {
+  box.textContent = error.message;
+}</code></pre>
+<p><code>web: true</code> lets the AI search the web. It's off by default, because text in your prompt can end up in a search.</p>
 
-<h3>6. Let it search the web, if you need that</h3>
-<p>Add <code>web: true</code>. It's off by default, because text in your prompt can end up in a web search. This works in a web app too.</p>
-<pre><code>const result = await ggLogin.ask(
-  { prompt: 'Who runs this company? ' + location.hostname, web: true },
-  { onEvent },
-);</code></pre>
-
-<h3>7. Try it</h3>
+<h3>6. Try it</h3>
 <ul>
   <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
-  <li>Click your extension's icon and follow the panel.</li>
-  <li>Reload the page you want to use it on.</li>
+  <li>Reload the page you want to use it on, and ask something.</li>
 </ul>
 
 <h2 id="users">What your users do</h2>
