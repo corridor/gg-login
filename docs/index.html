@@ -5,36 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gg-login</title>
 <meta name="description" content="How to use gg-login in a web app or a Chrome extension.">
-<style>
-  :root { color-scheme: light dark; --bg: #fff; --text: #1f2328; --muted: #59636e; --line: #d8dee4; --code: #f6f8fa; --accent: #0969da; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --line: #30363d; --code: #161b22; --accent: #4493f8; } }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
-  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 20px; max-width: 760px; margin: auto; font-size: 15px; }
-  nav a { color: var(--muted); text-decoration: none; }
-  nav a:hover { color: var(--text); }
-  nav a:first-child { color: var(--text); font-weight: 600; margin-right: auto; }
-  main { max-width: 760px; margin: auto; padding: 32px 20px 80px; }
-  h1 { font-size: 32px; line-height: 1.25; margin: 0 0 12px; }
-  h2 { font-size: 24px; margin: 56px 0 8px; padding-top: 32px; border-top: 1px solid var(--line); }
-  h3 { font-size: 17px; margin: 28px 0 6px; }
-  p, ul { margin: 0 0 12px; }
-  ul { padding-left: 22px; }
-  a { color: var(--accent); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-  code { font: 0.875em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
-  .code { position: relative; margin: 0 0 14px; }
-  pre { margin: 0; padding: 14px 16px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
-  pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
-  .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-  .code button:hover { color: var(--text); }
-  figure { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  img { display: block; width: 100%; height: auto; }
-  .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -43,24 +14,61 @@
   <a href="#extension">Chrome extension</a>
   <a href="#options">Options</a>
   <a href="#users">Your users</a>
-  <a href="https://github.com/corridor/gg-login/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="changelog.html">Changelog</a>
   <a href="about.html">About</a>
-  <a href="https://github.com/corridor/gg-login">GitHub</a>
+  <a class="icon" href="https://github.com/corridor/gg-login" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
 </nav></header>
 <main id="top">
 
-<h1>gg-login</h1>
-<p>gg-login lets your web app or Chrome extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
-<p>The user runs one command in a terminal. Your page or extension then talks to gg-login on their computer, and gg-login runs Claude Code or Codex.</p>
-<p>gg-login isn't an official Anthropic or OpenAI tool. Read <a href="about.html">about gg-login</a> before you build on it.</p>
-<p>Pick what you're building: a <a href="#web-app">web app</a> or a <a href="#extension">Chrome extension</a>.</p>
+<section class="hero">
+  <h1>Connect your AI agent to your apps</h1>
+  <p class="lead">gg-login lets your web app or Chrome extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
+  <p class="actions">
+    <a class="button primary" href="#web-app">Add to a web app</a>
+    <a class="button" href="#extension">Add to a Chrome extension</a>
+  </p>
+  <p class="note">gg-login isn't an official Anthropic or OpenAI tool. Read <a href="about.html">about gg-login</a> before you build on it.</p>
+</section>
+
+<section class="overview" aria-label="How it works">
+  <ol class="flow">
+    <li><strong>Your app</strong><span>web page or extension</span></li>
+    <li class="arrow" aria-hidden="true">&rarr;</li>
+    <li class="middle"><strong>gg-login</strong><span>on the user's computer</span></li>
+    <li class="arrow" aria-hidden="true">&rarr;</li>
+    <li><strong>Claude Code or Codex</strong><span>the user's own sign-in</span></li>
+  </ol>
+  <p class="caption note">The user runs one command in a terminal. Claude Code or Codex then sends each question to Anthropic or OpenAI.</p>
+  <div class="cards">
+    <div><h2>Stays on their computer</h2><p>gg-login listens only on <code>127.0.0.1</code>, so other computers can't reach it.</p></div>
+    <div><h2>They choose who gets in</h2><p>Users approve each website and extension, and can remove any of them.</p></div>
+    <div><h2>Their sign-in stays put</h2><p>Your servers never see their Claude or ChatGPT credentials.</p></div>
+    <div><h2>Their own plan</h2><p>Usage counts toward the plan they already have. No API key needed.</p></div>
+  </div>
+  <p class="caption note">An app they allow can use their plan. <a href="safety.html">See how gg-login keeps users safe, and its limits</a>.</p>
+</section>
+
+<div class="guide">
+<nav class="toc" aria-label="On this page">
+  <a class="top" href="#web-app">Web app</a>
+  <a href="#install">Install</a>
+  <a href="#panel">Connect panel</a>
+  <a href="#ask">Ask a question</a>
+  <a class="top" href="#extension">Chrome extension</a>
+  <a href="#manifest">Manifest</a>
+  <a href="#background">Background script</a>
+  <a href="#try">Try it</a>
+  <a class="top" href="#options">Options</a>
+  <a class="top" href="#users">Your users</a>
+</nav>
+<div>
 
 <h2 id="web-app">Use it in a web app</h2>
 
-<h3>1. Install the package</h3>
+<h3 id="install"><span class="step">1</span>Install the package</h3>
 <pre><code>npm install gg-login</code></pre>
 
-<h3 id="panel">2. Add the connect panel</h3>
+<h3 id="panel"><span class="step">2</span>Add the connect panel</h3>
 <p>The panel shows a button for Claude and one for ChatGPT, which runs Codex. The first time, a click copies the command the user has to run and says what to do with it. While gg-login is running, one click connects them. After that, they can pick a model.</p>
 <figure><picture>
   <source srcset="panel-dark.png" media="(prefers-color-scheme: dark)">
@@ -81,7 +89,7 @@ const panel = connectPanel(document.querySelector('#gg-login'));</code></pre>
 
 <p>Your page needs an <code>https</code> address, or <code>localhost</code> while you build it.</p>
 
-<h3>3. Ask a question</h3>
+<h3 id="ask"><span class="step">3</span>Ask a question</h3>
 <pre><code>const text = await panel.ask('Write a haiku about the sea.');</code></pre>
 <p>It uses the AI and model the user picked, and gives you the whole answer. If something goes wrong, it throws an error whose <code>message</code> you can show. This example shows the answer while it's being written:</p>
 <pre><code>const answer = document.querySelector('#answer');
@@ -100,10 +108,10 @@ document.querySelector('#ask').onclick = async () =&gt; {
 <h2 id="extension">Use it in a Chrome extension</h2>
 <p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
 
-<h3>1. Install the package in your extension's folder</h3>
+<h3><span class="step">1</span>Install the package in your extension's folder</h3>
 <pre><code>npm install gg-login</code></pre>
 
-<h3>2. Update your manifest</h3>
+<h3 id="manifest"><span class="step">2</span>Update your manifest</h3>
 <p class="file">manifest.json</p>
 <pre><code>{
   "manifest_version": 3,
@@ -123,13 +131,13 @@ document.querySelector('#ask').onclick = async () =&gt; {
 <p>The popup here is our ready-made page to connect and pick a model. If you have a popup of your own, keep it. You can put the <a href="#panel">connect panel</a> in it.</p>
 <p>If you use a bundler, import from <code>gg-login/panel</code> and <code>gg-login/extension</code>, and make sure your popup has the connect panel. If the bundler leaves out our page, your popup opens in its place.</p>
 
-<h3>3. Connect your background script</h3>
+<h3 id="background"><span class="step">3</span>Connect your background script</h3>
 <p class="file">background.js</p>
 <pre><code>import { serveContentScripts } from './node_modules/gg-login/extension/background.mjs';
 
 serveContentScripts();</code></pre>
 
-<h3>4. Ask a question</h3>
+<h3><span class="step">4</span>Ask a question</h3>
 <p class="file">content.js</p>
 <pre><code>const answer = await ggLogin.ask('Summarize this page:\n' + document.body.innerText.slice(0, 50000));</code></pre>
 <p>If the user isn't connected yet, a tab opens where they can connect to Claude or ChatGPT. Then they're brought back, and the question goes on.</p>
@@ -139,7 +147,7 @@ serveContentScripts();</code></pre>
 
 const answer = await ask('Write a haiku about the sea.');</code></pre>
 
-<h3>5. Try it</h3>
+<h3 id="try"><span class="step">5</span>Try it</h3>
 <ul>
   <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
   <li>Reload the page you want to use it on, and ask something.</li>
@@ -196,6 +204,8 @@ try {
 </ul>
 
 <p>Something not working? <a href="https://github.com/corridor/gg-login/issues">Open an issue</a>.</p>
+</div>
+</div>
 </main>
 <script>
   for (const pre of document.querySelectorAll('pre')) {
@@ -210,6 +220,16 @@ try {
       setTimeout(() => (copy.textContent = 'Copy'), 1500);
     };
     pre.tabIndex = 0;
+    // Color comments, strings and keywords. The text itself stays the same.
+    const code = pre.querySelector('code');
+    const parts = code.textContent.split(/((?<![:\w\/])\/\/.*|\/\*.*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|\b(?:import|from|const|await|async|new|try|catch|if|true|false)\b)/);
+    code.replaceChildren(...parts.map((part, i) => {
+      if (i % 2 === 0) return part;
+      const span = document.createElement('span');
+      span.className = /^\/[\/*]/.test(part) ? 'comment' : /^['"]/.test(part) ? 'string' : 'keyword';
+      span.textContent = part;
+      return span;
+    }));
     box.append(pre, copy);
   }
 </script>

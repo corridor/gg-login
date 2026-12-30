@@ -219,7 +219,7 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 
 ## Releasing
 
-Bump `version` in `package.json`, put the release date in [CHANGELOG.md](CHANGELOG.md), merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
+Bump `version` in `package.json`, put the release date in [CHANGELOG.md](CHANGELOG.md), run `node scripts/changelog.mjs` to update the docs page, merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
 
 ## License
 

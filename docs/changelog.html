@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog - gg-login</title>
+<meta name="description" content="What changed in each version of gg-login.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><nav aria-label="Main">
+  <a href="./">gg-login</a>
+  <a href="./#web-app">Web app</a>
+  <a href="./#extension">Chrome extension</a>
+  <a class="icon" href="https://github.com/corridor/gg-login" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</nav></header>
+<main class="page">
+
+<h1>Changelog</h1>
+<h2>0.9.0 (2026-12-29)</h2>
+<ul>
+  <li><strong>Asking takes one line.</strong> <code>panel.ask()</code> in a web page, and <code>ask()</code> and <code>ggLogin.ask()</code> in an extension, take a text and resolve with the whole answer, from whichever AI the user connected. <code>onText</code> gives the answer so far.</li>
+  <li>In an extension, asking opens a page to connect on when the user isn't connected, and goes on once they are.</li>
+  <li><code>gg-login/extension/connect.html</code> is that page, ready to be your extension's popup.</li>
+  <li><strong>Changed:</strong> <code>ask()</code> from <code>gg-login/extension</code>, and <code>ggLogin.ask()</code>, used to resolve with <code>{ error, message }</code> and give the text in events. They now resolve with the text and throw an <code>Error</code> with a <code>code</code>. <code>createClient().ask()</code> is as it was.</li>
+  <li>After the user disconnects, an extension's questions no longer go to the first CLI found.</li>
+  <li>The connect panel is now a <strong>Continue with Claude</strong> button, and one for ChatGPT. It has the services' own logos. A click copies the start command and says what to do with it; while gg-login is running, one click connects. From an extension's popup the steps open in a tab, because Chrome closes a popup when the user goes to the terminal.</li>
+  <li>The panel asks gg-login nothing until the user clicks, and has a way to disconnect.</li>
+  <li>Its colors follow the page it is on, not only the computer's dark mode.</li>
+  <li><code>connectPanel()</code> takes <code>clis</code>, to offer only one of them.</li>
+</ul>
+<h2>0.8.0 (2026-12-29)</h2>
+<h3>Added</h3>
+<ul>
+  <li>Chrome and Edge extensions can use gg-login. You approve one extension by its id, <code>chrome-extension://&lt;id&gt;</code>, never extensions in general (<a href="https://github.com/corridor/gg-login/pull/5">#5</a>).</li>
+  <li><code>ask()</code> works with Claude Code too, and so does <code>warm('claude')</code>. Each question gets a Claude Code of its own, and the next one is started ahead. <code>health().can</code> lists <code>ask_claude</code>.</li>
+  <li><code>ask()</code> can search the web with <code>web: true</code>, in Claude Code and Codex. It's off by default. <code>health().can</code> lists <code>ask_web</code>.</li>
+  <li><code>ask()</code> takes <code>timeout_s</code>, up to an hour. The default stays 90 seconds, or 300 with <code>web</code>.</li>
+  <li><code>gg-login/panel</code>: a ready-made panel that shows the user the command to run, then lets them pick a CLI and a model. It works in web pages and extensions.</li>
+  <li><code>gg-login/extension</code>: <code>ask()</code> with what the user picked, and <code>serveContentScripts()</code>, which lets an extension's content scripts ask through its background with <code>ggLogin.ask()</code>.</li>
+  <li>An example extension in <code>examples/chrome-extension</code>, and <a href="https://corridor.github.io/gg-login/">step-by-step instructions</a>.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+  <li>A call from an extension's background no longer ends when Chrome stops the background after 30 quiet seconds.</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+  <li><strong>A site or extension now proves who it is with a key, not just its address.</strong> Update the client to 0.8.0 together with gg-login: an older client can't connect to gg-login 0.8.0. The 0.8.0 client still works with an older gg-login.</li>
+  <li>Sites approved for good before 0.8.0 are asked about once more, because they have no key yet.</li>
+  <li><code>client.startCommand()</code> gives the start command with the key in it, and <code>client.code()</code> the code to compare when gg-login asks in the terminal. <code>startCommand()</code> without a client still works, but then gg-login has to ask.</li>
+  <li>A program using <code>createClient({ local: true })</code> shows a token from a file only the user can read. Programs with an older client need to update.</li>
+</ul>
+<h3>Security</h3>
+<ul>
+  <li>Another browser extension could rewrite the <code>Origin</code> header of its requests, and a program could write any, to pass as a site you approved. Neither works any more, because they don't have the site's key (<a href="https://github.com/corridor/gg-login/issues/4">#4</a>). This affects 0.3.0 to 0.7.0.</li>
+  <li>Another user of the same computer could use gg-login as a local program. That now needs the token.</li>
+  <li>When a call was ended because the CLI used something it shouldn't, text that arrived in the same moment could still be passed on. Now nothing is.</li>
+  <li>A browser extension can't pass as a program on the same computer to get in without approval (<a href="https://github.com/corridor/gg-login/pull/5">#5</a>).</li>
+</ul>
+<h2>0.7.0 (2026-12-27)</h2>
+<ul>
+  <li><code>read_only</code> runs: the CLI can read its folder but not change it. Claude Code gets only its reading tools and no shell, and Codex its read-only sandbox.</li>
+  <li><code>edits</code> on a follow-up: what changed in your app since the last turn goes into the folder first, and the conversation goes on.</li>
+  <li><code>health().can</code> lists <code>edits</code> and <code>read_only</code>.</li>
+</ul>
+<h2>0.6.0 (2026-12-25)</h2>
+<ul>
+  <li><code>ask()</code>: ask a model directly, with pictures. Codex stays open between calls and is locked down, with only a tool of your own.</li>
+  <li><code>warm()</code>, and <code>login()</code> for programs on the same computer.</li>
+  <li><code>health()</code> gives <code>signed_in</code> and <code>can</code>.</li>
+</ul>
+<h2>0.5.0 (2026-12-23)</h2>
+<ul>
+  <li><code>repo</code> on a run: work in a whole GitHub repository at one commit. <code>deleted</code> names paths to remove first. This needs git on the user's computer.</li>
+  <li><code>changes(workspace)</code> gives what differs from that commit afterwards.</li>
+  <li>A repository's own <code>.claude</code>, <code>.codex</code> and <code>.mcp.json</code> are left out, because they could run programs on the user's computer.</li>
+</ul>
+<h2>0.4.0 (2026-12-22)</h2>
+<ul>
+  <li><code>health()</code> lists the models each CLI offers, with its default first.</li>
+  <li>A CLI that is installed or updated while gg-login runs shows up without a restart.</li>
+</ul>
+<h2>0.3.0 (2026-12-22)</h2>
+<ul>
+  <li>gg-login is on npm: start it with <code>npx -y gg-login@latest --allow &lt;site&gt;</code>, and install the client with <code>npm install gg-login</code>. The curl download and <code>DOWNLOAD_URL</code> are gone.</li>
+</ul>
+</main>
+</body>
+</html>
