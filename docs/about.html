@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About - gg-login</title>
+<meta name="description" content="gg-login is a hobby project that connects your preferred AI agent to a variety of interfaces. Why we made it, and what to be mindful of.">
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --text: #1f2328; --muted: #59636e; --line: #d8dee4; --code: #f6f8fa; --accent: #0969da; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --line: #30363d; --code: #161b22; --accent: #4493f8; } }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 20px; max-width: 760px; margin: auto; font-size: 15px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  nav a:first-child { color: var(--text); font-weight: 600; margin-right: auto; }
+  main { max-width: 760px; margin: auto; padding: 32px 20px 80px; }
+  h1 { font-size: 32px; line-height: 1.25; margin: 0 0 12px; }
+  h2 { font-size: 24px; margin: 56px 0 8px; padding-top: 32px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 6px; }
+  p, ul { margin: 0 0 12px; }
+  ul { padding-left: 22px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  code { font: 0.875em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .code { position: relative; margin: 0 0 14px; }
+  pre { margin: 0; padding: 14px 16px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  pre code { padding: 0; background: none; font-size: 13.5px; overflow-wrap: normal; }
+  .code button { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font: 13px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .code button:hover { color: var(--text); }
+  figure { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  img { display: block; width: 100%; height: auto; }
+  .file { font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
+</style>
+</head>
+<body>
+<header><nav aria-label="Main">
+  <a href="./">gg-login</a>
+  <a href="./#web-app">Web app</a>
+  <a href="./#extension">Chrome extension</a>
+  <a href="https://github.com/corridor/gg-login">GitHub</a>
+</nav></header>
+<main>
+
+<h1>About gg-login</h1>
+<p>gg-login is a hobby project that connects your preferred AI agent to a variety of interfaces.</p>
+<p><strong>Supports:</strong> Claude Code and Codex.</p>
+
+<h2 id="why">Why we made it</h2>
+<p>Some interfaces already have the right context. So we built small apps for our own use that bring our AI agent to them, instead of entering that context into the Claude desktop app or Claude Code every time. For example:</p>
+<ul>
+  <li>a Chrome extension that looks at your calendar and suggests meeting times</li>
+  <li>a website widget that does research on a record in a Google Sheet</li>
+  <li>a desktop app that floats next to a Slack window, reads the conversations and summarizes last week's messages</li>
+</ul>
+<p>As we built more of these, it got hard to keep track of which apps were using which AI agent. gg-login keeps that in one place for website widgets and extensions: you allow each one, you can see the list, and you can remove any of them.</p>
+<p>We also kept it generic. If you build an app to share with others, give them an interface to choose how it reaches the model: gg-login, or another LLM gateway, such as one that uses an API key.</p>
+
+<h2 id="disclaimer">Disclaimer</h2>
+<p>Remember that the LLM usage is still on your own accounts. Be mindful of the terms that come with them, and read them:</p>
+<ul>
+  <li>Anthropic: <a href="https://code.claude.com/docs/en/legal-and-compliance">rules for Claude Code</a>, <a href="https://www.anthropic.com/legal/consumer-terms">consumer terms</a>, <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> and <a href="https://www.anthropic.com/legal/aup">usage policy</a></li>
+  <li>OpenAI: <a href="https://openai.com/policies/row-terms-of-use/">terms of use</a> and <a href="https://openai.com/policies/usage-policies/">usage policies</a></li>
+</ul>
+<p><strong>If you build apps:</strong> don't use gg-login to make apps that can cause your users' subscriptions to be flagged.</p>
+<p><strong>If you use apps:</strong> be mindful of which apps you allow with gg-login. A website widget or extension you allow can use your plan until you remove it.</p>
+
+<p>gg-login isn't an official Anthropic or OpenAI tool. It's free software under the <a href="https://github.com/corridor/gg-login/blob/main/LICENSE">Apache License 2.0</a> and comes without warranties.</p>
+</main>
+</body>
+</html>
