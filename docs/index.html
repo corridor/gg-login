@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gg-login</title>
-<meta name="description" content="How to use gg-login in a web app or a Chrome extension.">
+<meta name="description" content="How to use gg-login in a web app or a browser extension.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header><nav aria-label="Main">
   <a href="#top">gg-login</a>
   <a href="#web-app">Web app</a>
-  <a href="#extension">Chrome extension</a>
+  <a href="#extension">Browser extension</a>
   <a href="#options">Options</a>
   <a href="#users">Your users</a>
   <a href="changelog.html">Changelog</a>
@@ -22,10 +22,10 @@
 
 <section class="hero">
   <h1>Connect your AI agent to your apps</h1>
-  <p class="lead">gg-login lets your web app or Chrome extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
+  <p class="lead">gg-login lets your web app or browser extension use the Claude Code or Codex that a user already has on their computer. It runs under the user's own sign-in, so you don't need an API key.</p>
   <p class="actions">
     <a class="button primary" href="#web-app">Add to a web app</a>
-    <a class="button" href="#extension">Add to a Chrome extension</a>
+    <a class="button" href="#extension">Add to a browser extension</a>
   </p>
   <p class="note">gg-login isn't an official Anthropic or OpenAI tool. Read <a href="about.html">about gg-login</a> before you build on it.</p>
 </section>
@@ -54,7 +54,7 @@
   <a href="#install">Install</a>
   <a href="#panel">Connect panel</a>
   <a href="#ask">Ask a question</a>
-  <a class="top" href="#extension">Chrome extension</a>
+  <a class="top" href="#extension">Browser extension</a>
   <a href="#manifest">Manifest</a>
   <a href="#background">Background script</a>
   <a href="#try">Try it</a>
@@ -105,7 +105,8 @@ document.querySelector('#ask').onclick = async () =&gt; {
 };</code></pre>
 <p>You can also let the AI search the web, send it pictures, and more: see <a href="#options">Options</a>. When it should work on files, use <code>run()</code> instead. The <a href="https://github.com/corridor/gg-login#a-run">README</a> explains it.</p>
 
-<h2 id="extension">Use it in a Chrome extension</h2>
+<h2 id="extension">Use it in a browser extension</h2>
+<p>These steps work in Chrome and Edge. Firefox and Safari extensions aren't supported yet.</p>
 <p>These steps need no build tools. To start from something that works, copy the <a href="https://github.com/corridor/gg-login/tree/main/examples/chrome-extension">example extension</a>, which adds a "Summarize this page" button to every page.</p>
 
 <h3><span class="step">1</span>Install the package in your extension's folder</h3>
@@ -149,7 +150,7 @@ const answer = await ask('Write a haiku about the sea.');</code></pre>
 
 <h3 id="try"><span class="step">5</span>Try it</h3>
 <ul>
-  <li>Open <code>chrome://extensions</code>, turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
+  <li>Open <code>chrome://extensions</code> in Chrome, or <code>edge://extensions</code> in Edge. Turn on Developer mode, choose <strong>Load unpacked</strong> and pick your folder.</li>
   <li>Reload the page you want to use it on, and ask something.</li>
 </ul>
 
