@@ -14,7 +14,10 @@ const text = (t) => event({ type: 'content_block_delta', delta: { type: 'text_de
 log({ args, env: Object.keys(process.env) });
 
 if (args[0] === '--version') console.log('0.0.0 (Claude Code stub)');
-else
+else if (args[0] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: mode !== 'signed-out' }));
+  process.exit(mode === 'signed-out' ? 1 : 0);
+} else
   createInterface({ input: process.stdin })
     .on('line', (line) => {
       const m = JSON.parse(line);

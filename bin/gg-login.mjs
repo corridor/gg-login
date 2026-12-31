@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import * as answer from './ask.mjs';
 import * as claudeAnswer from './ask-claude.mjs';
+import { cleanName, inApp, listen, spoken, tell } from './app.mjs';
 import { isExtensionOrigin, normalizeOrigin, parseApproval } from './origin.mjs';
 import * as identity from './sessions.mjs';
 
@@ -87,8 +88,15 @@ async function loadSaved() {
 }
 
 async function save(list) {
+  await keep(allowedFile, [...new Set(list)].sort());
+}
+
+/** Writes a list whole and then moves it into place, so nobody ever reads half of it. */
+async function keep(file, data) {
   await mkdir(home, { recursive: true });
-  await writeFile(allowedFile, JSON.stringify([...new Set(list)].sort(), null, 2) + '\n', { mode: 0o600 });
+  const part = `${file}.${process.pid}.part`;
+  await writeFile(part, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
+  await rename(part, file);
 }
 
 const saved = new Set(await loadSaved());
@@ -150,6 +158,7 @@ function tellOld(origin) {
  * code is the start of the key: the site shows it too, so you can tell the question comes from there.
  */
 function requestApproval(session) {
+  if (inApp) return askInApp(session);
   const { origin, key } = session;
   if (pendingAsk.has(origin) || denied.has(origin) || isAllowed(session)) return;
   const code = key.slice(0, 6).toUpperCase();
@@ -188,6 +197,124 @@ function requestApproval(session) {
     .catch((err) => console.error(`  ${err.message}`))
     .finally(() => pendingAsk.delete(origin));
 }
+
+// ── the Mac app ─────────────────────────────────────────────────────────────────────────────────────────────────
+// There the user answers in a window, and can switch an app off without forgetting it. Those switched off are kept in a
+// file of their own, so a gg-login that doesn't know about them never takes them for approved.
+
+const appsFile = path.join(home, 'apps.json');
+const off = new Set();
+const names = new Map(); // what an extension calls itself, by its address
+const waiting = new Map(); // approvals the window waits for, by their id
+const MAX_ASKING = 5;
+const isOff = (origin) => [...off].some((id) => originOf(id) === origin);
+
+if (inApp) {
+  try {
+    const kept = JSON.parse(await readFile(appsFile, 'utf8'));
+    for (const id of kept.off ?? []) if (parseApproval(id)?.key) off.add(id);
+    for (const [origin, name] of Object.entries(kept.names ?? {})) names.set(origin, cleanName(name));
+  } catch {
+    /* none yet */
+  }
+}
+
+let saving = Promise.resolve();
+/** Keeps the lists and shows them. One write at a time, so the last one stays. */
+function appsChanged() {
+  saving = saving
+    .then(() => save([...saved]))
+    .then(() => keep(appsFile, { off: [...off].sort(), names: Object.fromEntries(names) }))
+    .catch((err) => console.error(err.message));
+  showApps();
+}
+
+const shown = (origin) => ({ origin, name: names.get(origin) ?? '', extension: isExtensionOrigin(origin) });
+
+function showApps() {
+  const origins = [...new Set([...saved, ...sessionAllowed, ...off].map(originOf))].sort();
+  tell({ type: 'apps', apps: origins.map((origin) => ({ ...shown(origin), on: !isOff(origin) })) });
+  tell({ type: 'asking', asking: [...waiting.values()].map((s) => ({ ...shown(s.origin), name: s.name, id: idOf(s), code: s.key.slice(0, 6).toUpperCase() })) });
+}
+
+function askInApp(session) {
+  const { origin } = session;
+  if (isOff(origin) || waiting.size >= MAX_ASKING || [...waiting.values()].some((s) => s.origin === origin)) return;
+  waiting.set(idOf(session), session);
+  showApps();
+}
+
+/** Remembers an approved extension's name, which only the holder of its key can give. */
+function keepName({ origin, name }) {
+  if (!name || names.get(origin) === name) return;
+  names.set(origin, name);
+  appsChanged();
+}
+
+const activities = new Map(); // what runs now, by number: who asked, and how to stop it
+let lastActivity = 0;
+const stopAll = (origin) => {
+  for (const a of activities.values()) if (origin === undefined || a.origin === origin) a.stop();
+};
+
+/** Shows one run or question in the app as it goes. */
+function activity(origin, spec, stop) {
+  const id = ++lastActivity;
+  activities.set(id, { origin, stop });
+  const model = clis[spec.cli]?.models.find((m) => m.id === spec.model)?.label ?? spec.model ?? '';
+  tell({ type: 'started', id, origin, cli: spec.cli, model, question: spec.prompt, at: Date.now() });
+  return {
+    say: (text) => text && tell({ type: 'said', id, text }),
+    again: () => tell({ type: 'again', id }),
+    end: (error, message) => {
+      activities.delete(id);
+      tell({ type: 'ended', id, error: error ?? null, message: message ?? '', at: Date.now() });
+    },
+  };
+}
+
+const showClis = () =>
+  tell({ type: 'clis', clis: Object.fromEntries(['claude', 'codex'].map((c) => [c, { found: Boolean(clis[c]), signedIn: clis[c]?.signedIn ?? null }])) });
+
+listen({
+  answer({ id, allow }) {
+    const session = waiting.get(id);
+    if (!session) return;
+    waiting.delete(id);
+    if (allow) {
+      saved.add(id);
+      if (session.name) names.set(session.origin, session.name);
+    } else off.add(id);
+    appsChanged();
+  },
+  switch({ origin, on }) {
+    if (on) {
+      for (const id of off) if (originOf(id) === origin) off.delete(id), saved.add(id);
+    } else {
+      for (const from of [saved, sessionAllowed]) for (const id of from) if (originOf(id) === origin) from.delete(id), off.add(id);
+      stopAll(origin);
+    }
+    appsChanged();
+  },
+  remove({ origin }) {
+    for (const from of [saved, sessionAllowed, off]) for (const id of from) if (originOf(id) === origin) from.delete(id);
+    names.delete(origin);
+    stopAll(origin);
+    appsChanged();
+  },
+  stop: ({ id }) => activities.get(id)?.stop(),
+  look: () => detect().catch(() => {}),
+  async login({ cli }) {
+    const ok = await ASKING[cli]?.logIn(clis[cli]?.bin ?? '').catch(() => false);
+    if (clis[cli]) clis[cli].listedAt = 0; // the models depend on the plan
+    await detect().catch(() => {});
+    tell({ type: 'loggedIn', cli, ok: Boolean(ok) });
+  },
+  quit() {
+    stopAll();
+    process.exit(0);
+  },
+});
 
 // ── running the CLIs ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -379,7 +506,7 @@ async function detect() {
       // what it listed before still holds while the CLI is the same one
       const had = clis[name]?.bin === bin && clis[name]?.version === version ? clis[name] : null;
       // can change at any time, so it's asked every time
-      const signedIn = bin && name === 'codex' ? await answer.signIn(bin) : null;
+      const signedIn = bin && (inApp || name === 'codex') ? await ASKING[name].signIn(bin) : null;
       if (had) had.signedIn = signedIn;
       if (had?.models.length && Date.now() - had.listedAt < MODELS_TTL_MS) return;
       const models = bin ? await listModels(name, bin) : [];
@@ -388,6 +515,7 @@ async function detect() {
         : null;
     }),
   );
+  showClis();
 }
 
 /** Looks again now and then while a site is asking, so a CLI you install or update shows up without a restart. */
@@ -715,6 +843,10 @@ async function run(spec, who, res) {
     },
     Math.min(spec.timeout_s ?? 3600, 3600) * 1000,
   );
+  const seen = activity(who, spec, () => {
+    error = error ?? 'stopped';
+    kill();
+  });
   // The caller went away (page closed or reloaded, run stopped): stop the CLI too.
   res.on('close', () => {
     if (!finished) {
@@ -732,6 +864,7 @@ async function run(spec, who, res) {
     const out = rewrite(line);
     message = failureMessage(out) ?? message;
     emit({ type: 'line', line: out });
+    if (inApp) seen.say(spoken(out));
   });
   child.on('error', (err) => {
     error = 'failed';
@@ -742,6 +875,7 @@ async function run(spec, who, res) {
     clearTimeout(timer);
     running -= 1;
     if (code !== 0 && !error) error = 'failed';
+    seen.end(error, message);
     console.log(`  ${error ? '✗' : '✓'} ${label}${error ? ` — ${error}` : ''}`);
     if (error === 'failed' && stderr.trim()) console.log(`    ${rewrite(stderr.trim()).split('\n').slice(-3).join('\n    ')}`);
     emit({ type: 'exit', exit_code: code, error, version: cli.version, ...(error && message ? { message } : {}) });
@@ -760,7 +894,12 @@ async function runAsk(spec, who, res) {
   res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
   res.flushHeaders();
   res.socket?.setNoDelay(true);
-  const emit = (obj) => res.write(JSON.stringify(obj) + '\n');
+  const seen = activity(who, spec, () => stopped.abort());
+  const emit = (obj) => {
+    res.write(JSON.stringify(obj) + '\n');
+    if (obj.type === 'text') seen.say(obj.text);
+    else if (obj.type === 'retry') seen.again();
+  };
   const label = `${who} · asks ${spec.cli} ${spec.model ?? '(its default model)'}`;
   let exit = { type: 'exit', error: null, version: cli?.version };
   asks += 1;
@@ -774,6 +913,7 @@ async function runAsk(spec, who, res) {
     console.log(`  ✗ ${label} — ${exit.error}${exit.error === 'stopped' ? '' : `: ${err.message}`}`);
   } finally {
     asks -= 1;
+    seen.end(exit.error, exit.message);
   }
   emit(exit);
   res.end();
@@ -885,20 +1025,21 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') return send(415, { error: 'JSON required' });
       const proof = await readJson(req);
       if (!proof?.signature) return send(200, { challenge: identity.challenge() });
-      const token = await identity.open({ ...proof, origin, host: req.headers.host });
+      const token = await identity.open({ ...proof, name: cleanName(proof.name), origin, host: req.headers.host });
       return token ? send(200, { token }) : send(403, { error: 'invalid proof' });
     }
     if (reading && url.pathname === '/health') {
-      const base = { ok: true, name: 'gg-login', version: VERSION, allowed };
+      const base = { ok: true, name: 'gg-login', version: VERSION, allowed, ...(inApp ? { app: true } : {}) };
       if (!allowed) {
         if (session) requestApproval(session);
         else if (origin && normalizeOrigin(origin) === origin) tellOld(origin);
-        return send(200, { ...base, denied: origin ? denied.has(origin) : false });
+        return send(200, { ...base, denied: origin ? denied.has(origin) || isOff(origin) : false });
       }
       lookAgain();
+      if (inApp && session) keepName(session);
       const show = (c) =>
         c
-          ? { found: true, version: c.version, models: c.models, ...(c.signedIn ? { signed_in: c.signedIn } : {}) }
+          ? { found: true, version: c.version, models: c.models, ...(c === clis.codex && c.signedIn ? { signed_in: c.signedIn } : {}) }
           : { found: false };
       return send(200, { ...base, can: ['run', 'ask', 'ask_claude', 'ask_web', 'edits', 'read_only'], clis: { claude: show(clis.claude), codex: show(clis.codex) } });
     }
@@ -973,10 +1114,13 @@ setInterval(cleanup, 10 * 60_000).unref();
 
 server
   .on('error', (err) => {
+    if (inApp) return tell({ type: 'failed', busy: err.code === 'EADDRINUSE', message: err.message });
     fail(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Is gg-login already running? (use --port to change)` : err.message);
   })
   .listen(port, '127.0.0.1', async () => {
     await identity.writeLocalToken(home, port).catch((err) => console.error(`  Programs on this computer can't connect: ${err.message}`));
+    showApps();
+    tell({ type: 'ready' });
     const mark = (c) => (c ? `✓ ${c.version || 'found'}` : '✗ not found');
     const sites = [...new Set([...saved, ...sessionAllowed].map(originOf))].sort();
     console.log(`

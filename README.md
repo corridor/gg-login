@@ -12,6 +12,14 @@ It started as the local runner for [GG Skills](https://ggskills.genguardx.ai). A
 
 ## For your users
 
+### On a Mac, with the app
+
+From the release after 0.9.0, download [gg-login.dmg](https://github.com/corridor/gg-login/releases/latest/download/gg-login.dmg), drag gg-login to Applications and open it. It needs no terminal and no Node.js, and helps you install and sign in to Claude Code or Codex. A new site or extension asks in its window. There you also see each app you allowed, switch it off or remove it, and see what it asks and what it is told. Closing the window leaves gg-login in the menu bar.
+
+What your apps ask is kept in memory only, for as long as the app is open. [mac/](mac) has the source.
+
+### With a terminal
+
 1. Install and sign in to [Claude Code](https://code.claude.com/docs) (`claude`) or the Codex CLI (`codex`), or both.
 2. Start gg-login with the command your app shows, and keep it running. It looks like this:
 
@@ -219,7 +227,7 @@ gg-login exists so that the CLI runs **on the user's own computer, signed in as 
 
 ## Releasing
 
-Bump `version` in `package.json`, put the release date in [CHANGELOG.md](CHANGELOG.md), run `node scripts/changelog.mjs` to update the docs page, merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm.
+Bump `version` in `package.json`, put the release date in [CHANGELOG.md](CHANGELOG.md), run `node scripts/changelog.mjs` to update the docs page, merge to `main`, then publish a GitHub release tagged `v<version>`. The [Release workflow](.github/workflows/npm_release.yml) publishes it to npm, and [another](.github/workflows/mac_release.yml) adds the Mac app to the release.
 
 ## License
 

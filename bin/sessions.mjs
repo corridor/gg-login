@@ -10,7 +10,7 @@ const CHALLENGE_MS = 60_000;
 const MAX = 1000;
 
 const challenges = new Map(); // challenge → when it ends
-const sessions = new Map(); // token → { origin, key }
+const sessions = new Map(); // token → { origin, key, name }
 
 /** Keeps a map from growing without end; whoever loses a session signs in again by itself. */
 function put(map, key, value) {
@@ -28,7 +28,7 @@ export function challenge() {
 }
 
 /** A session token for the key's owner, or null. What is signed names the site and this gg-login, so it fits no other. */
-export async function open({ origin, host, publicKey, challenge: c, signature }) {
+export async function open({ origin, host, publicKey, challenge: c, signature, name = '' }) {
   const until = challenges.get(c);
   challenges.delete(c); // each works once
   if (!until || until < Date.now() || typeof publicKey !== 'string' || typeof signature !== 'string') return null;
@@ -42,7 +42,7 @@ export async function open({ origin, host, publicKey, challenge: c, signature })
     return null;
   }
   const token = randomBytes(24).toString('base64url');
-  put(sessions, token, { origin, key: fingerprint(raw) });
+  put(sessions, token, { origin, key: fingerprint(raw), name });
   return token;
 }
 

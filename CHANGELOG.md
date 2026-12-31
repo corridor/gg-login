@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A Mac app**, for people who don't use a terminal. It installs from a `.dmg` and needs no Node.js. It asks before a new site or extension gets in, lists the ones you allowed with a switch for each, and shows what they ask and the answers as they come. It can install Claude Code and Codex, and sign you in to them ([#3](https://github.com/corridor/gg-login/issues/3), [#6](https://github.com/corridor/gg-login/issues/6)).
+- On a Mac, the connect panel offers the app first, and the terminal command after it.
+- `health()` has `app: true` when the Mac app answers.
+- An extension's own name is sent when it signs in, so the app can show it.
+
 ## 0.9.0 (2026-12-29)
 
 - **Asking takes one line.** `panel.ask()` in a web page, and `ask()` and `ggLogin.ask()` in an extension, take a text and resolve with the whole answer, from whichever AI the user connected. `onText` gives the answer so far.

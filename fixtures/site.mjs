@@ -14,7 +14,7 @@ export async function makeSite(origin) {
     const { challenge } = await (await post({})).json();
     const said = Buffer.from(`gg-login\n${lie.signedOrigin ?? lie.origin ?? origin}\n${lie.host ?? new URL(url).host}\n${challenge}`);
     const signature = Buffer.from(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, said)).toString('base64url');
-    const proof = { publicKey: lie.publicKey ?? raw.toString('base64url'), challenge: lie.challenge ?? challenge, signature };
+    const proof = { ...(lie.name ? { name: lie.name } : {}), publicKey: lie.publicKey ?? raw.toString('base64url'), challenge: lie.challenge ?? challenge, signature };
     const res = await post(proof);
     return { status: res.status, token: (await res.json()).token, proof };
   };
