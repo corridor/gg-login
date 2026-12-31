@@ -114,7 +114,9 @@ export function createClient({ url = DEFAULT_URL, local = false, home } = {}) {
     const origin = globalThis.location?.origin;
     const said = new TextEncoder().encode(`gg-login\n${origin}\n${new URL(url).host}\n${asked.challenge}`);
     const signature = base64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.privateKey, said));
-    const got = await post({ publicKey: me.publicKey, challenge: asked.challenge, signature });
+    // an extension's address says nothing to a person, so gg-login's app shows its name too
+    const name = globalThis.chrome?.runtime?.getManifest?.().name;
+    const got = await post({ publicKey: me.publicKey, challenge: asked.challenge, signature, ...(name ? { name } : {}) });
     return got?.token ? { 'x-gg-login-session': got.token } : null;
   }
 

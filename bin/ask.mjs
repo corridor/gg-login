@@ -90,10 +90,10 @@ export function start(bin, args, cwd, more = []) {
 }
 
 /** A short command's output, or null when it failed. */
-function output(bin, args) {
+export function output(bin, args, more) {
   return new Promise((resolve) => {
     // your home folder: no project settings from wherever gg-login was started
-    const child = start(bin, args, homedir());
+    const child = start(bin, args, homedir(), more);
     const out = [];
     const timer = setTimeout(() => child.kill('SIGKILL'), COMMAND_LIMIT_MS);
     child.stdin.on('error', () => {});
@@ -540,20 +540,25 @@ export function signIn(bin) {
   });
 }
 
-let signingIn = null;
-
-/** Runs `codex login`, which opens the browser; Codex keeps the sign-in itself. Resolves to whether it worked. */
-export function logIn(bin) {
+/** Runs a CLI's own sign-in, which opens the browser. The CLI keeps the sign-in itself. Resolves to whether it worked. */
+export function runLogIn(bin, args, more) {
   if (!trusted(bin)) return Promise.reject(untrusted(bin));
-  signingIn ??= new Promise((resolve) => {
-    const child = start(bin, ['login'], homedir());
+  return new Promise((resolve) => {
+    const child = start(bin, args, homedir(), more);
     const timer = setTimeout(() => child.kill('SIGKILL'), 10 * 60_000);
     child.stdin.on('error', () => {});
     child.stdout.resume();
     child.stderr.resume();
     child.on('error', () => (clearTimeout(timer), resolve(false)));
     child.on('close', (code) => (clearTimeout(timer), resolve(code === 0)));
-  }).finally(() => {
+  });
+}
+
+let signingIn = null;
+
+/** Signs in to Codex, once at a time. */
+export function logIn(bin) {
+  signingIn ??= runLogIn(bin, ['login']).finally(() => {
     signingIn = null;
     reset();
   });

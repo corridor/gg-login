@@ -1,0 +1,45 @@
+{
+  "name": "gg-login-mac",
+  "productName": "gg-login",
+  "private": true,
+  "version": "0.9.0",
+  "description": "gg-login as a Mac app: allow apps, see what they do, no terminal",
+  "author": "Corridor Platforms",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.2.8"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "ai.genguardx.gg-login",
+    "files": ["main.js", "preload.cjs", "window/", "icons/", "!node_modules/@fontsource-variable/dm-sans/files/*ext*", "!node_modules/@fontsource-variable/dm-sans/files/*italic*"],
+    "extraResources": [
+      { "from": "../bin", "to": "engine/bin" },
+      { "from": "../package.json", "to": "engine/package.json" }
+    ],
+    "electronLanguages": ["en"],
+    "mac": {
+      "category": "public.app-category.utilities",
+      "icon": "icons/app.icns",
+      "minimumSystemVersion": "13.0",
+      "target": [{ "target": "dmg", "arch": ["universal"] }]
+    },
+    "dmg": {
+      "title": "gg-login",
+      "contents": [
+        { "x": 140, "y": 170 },
+        { "x": 400, "y": 170, "type": "link", "path": "/Applications" }
+      ]
+    },
+    "protocols": [{ "name": "gg-login", "schemes": ["gg-login"] }],
+    "artifactName": "gg-login.${ext}"
+  }
+}

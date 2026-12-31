@@ -1,0 +1,70 @@
+/* Colors and type from the Corridor design system. */
+@font-face {
+  font-family: 'DM Sans'; font-weight: 100 1000;
+  src: url('../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+}
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fff, #171717); --hover: light-dark(#f3f4f6, #262626);
+  --text: light-dark(#030712, #fafafa); --muted: light-dark(#6b7280, #a3a3a3);
+  --line: light-dark(#e5e7eb, #404040); --edge: light-dark(#d1d5db, #525252);
+  --main: #006fc9; --live: light-dark(#0c8ce9, #36a8fa);
+  --good: light-dark(#047857, #34d399); --bad: light-dark(#b91c1c, #f87171);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { background: var(--surface); color: var(--text); font: 14px/20px 'DM Sans', system-ui, sans-serif; cursor: default; user-select: none; -webkit-font-smoothing: antialiased; }
+.drag { position: fixed; inset: 0 0 auto; height: 44px; background: var(--surface); -webkit-app-region: drag; z-index: 1; }
+main { min-height: 100%; padding: 56px 28px 24px; display: flex; flex-direction: column; }
+main.inner { padding-top: 44px; }
+
+h1 { font-size: 24px; line-height: 32px; font-weight: 600; overflow-wrap: anywhere; }
+h2 { margin-top: 28px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.lead { margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.small { font-size: 13px; line-height: 18px; color: var(--muted); }
+.bad { color: var(--bad); }
+.space { flex: 1; min-height: 24px; }
+
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; text-align: left; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+.button { flex: 1; height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 8px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.button:hover { background: var(--hover); }
+.button.main { background: var(--main); border-color: var(--main); color: #fff; }
+.button.main:hover { filter: brightness(1.1); }
+.button:disabled { opacity: .5; }
+.buttons { display: flex; gap: 12px; }
+.back { width: 32px; height: 44px; margin-left: -8px; display: grid; place-items: center; color: var(--muted); }
+.back:hover { color: var(--text); }
+.back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.row { display: flex; align-items: center; gap: 16px; width: 100%; padding: 12px 0; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .button { flex: none; }
+.rows { margin-top: 24px; }
+.what { flex: 1; min-width: 0; }
+.name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.what .small { overflow-wrap: anywhere; }
+.time { width: 64px; text-align: right; white-space: nowrap; }
+.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--edge); }
+.dot.live { background: var(--live); animation: breathe 1.6s ease-in-out infinite; }
+.dot.bad { background: var(--bad); }
+@keyframes breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
+.ready { color: var(--good); font-weight: 600; }
+.link { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.link:hover { color: var(--text); }
+
+.switch { width: 40px; height: 24px; flex: none; border-radius: 12px; background: var(--edge); padding: 4px; transition: background .15s; }
+.switch::after { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch[aria-checked='true'] { background: var(--live); }
+.switch[aria-checked='true']::after { transform: translateX(16px); }
+
+.middle { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 24px; }
+.center { text-align: center; text-wrap: balance; }
+.code { margin: 32px 0 8px; font-size: 32px; line-height: 44px; font-weight: 600; letter-spacing: .14em; margin-right: -.14em; }
+ul { list-style: none; padding: 0; }
+li { padding: 12px 0; }
+li + li { border-top: 1px solid var(--line); }
+.said { margin-top: 8px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.foot { position: sticky; bottom: 0; margin: 0 -28px -24px; padding: 16px 28px 24px; background: var(--surface); }
+.foot .small { margin-bottom: 16px; }

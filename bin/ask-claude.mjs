@@ -6,7 +6,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
-import { limitOf, live, problem, start, trusted, untrusted } from './ask.mjs';
+import { limitOf, live, output, problem, runLogIn, start, trusted, untrusted } from './ask.mjs';
 
 // How long a Claude Code waits for a question before it is stopped.
 const IDLE_MS = 5 * 60_000;
@@ -216,4 +216,26 @@ export async function ask(bin, spec, { emit, signal }) {
     claude.ended = () => {};
     claude.child.kill('SIGKILL');
   }
+}
+
+// ── signing in ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** How Claude Code is signed in: 'yes', 'none', or null when it doesn't say. It exits with 1 when signed out. */
+export async function signIn(bin) {
+  if (!trusted(bin)) return null;
+  const out = await output(bin, ['auth', 'status', '--json'], ENV);
+  if (out === null) return 'none';
+  try {
+    return JSON.parse(out).loggedIn ? 'yes' : 'none';
+  } catch {
+    return null;
+  }
+}
+
+let signingIn = null;
+
+/** Signs in to Claude Code, once at a time. */
+export function logIn(bin) {
+  signingIn ??= runLogIn(bin, ['auth', 'login'], ENV).finally(() => (signingIn = null));
+  return signingIn;
 }

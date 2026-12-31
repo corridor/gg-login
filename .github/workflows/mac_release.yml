@@ -1,0 +1,53 @@
+# Builds the Mac app, has Apple check it, and adds gg-login.dmg to a GitHub release when it is published.
+# Started by hand, it only builds: the .dmg is then on the run's page, to try before a release.
+
+name: Mac app
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Build gg-login.dmg
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build, sign and notarize
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          version=$(node -p "require('../package.json').version")
+          npm run build -- -c.extraMetadata.version="$version" -c.forceCodeSigning=true
+      - name: Check that a Mac would open it
+        run: |
+          spctl --assess --type execute --verbose dist/mac-universal/gg-login.app
+          xcrun stapler validate dist/mac-universal/gg-login.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gg-login.dmg
+          path: mac/dist/gg-login.dmg
+      - name: Add it to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/gg-login.dmg --clobber
